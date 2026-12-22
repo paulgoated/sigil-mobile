@@ -7,6 +7,9 @@ plugins {
 
 // 300+ so it installs over the old Riff builds (which used 200+).
 val ciRun = (System.getenv("SIGIL_VERSION_CODE") ?: "1").toInt()
+// Without the release key this is a test build: its own id and name, so it installs next to the
+// real app and never touches its data.
+val isTest = System.getenv("SIGIL_KEYSTORE") == null
 val ciVersionCode = 300 + ciRun
 
 android {
@@ -16,6 +19,8 @@ android {
 
     defaultConfig {
         applicationId = "io.github.rafaelvons.riff"
+        if (isTest) applicationIdSuffix = ".test"
+        manifestPlaceholders["appLabel"] = if (isTest) "Sigil Test" else "Sigil"
         minSdk = 26
         targetSdk = 35
         versionCode = ciVersionCode

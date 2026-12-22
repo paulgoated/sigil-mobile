@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Starts the app on the emulator, searches, opens Settings > About, and fails if it crashed.
 set -u
-PKG=io.github.rafaelvons.riff
+NS=io.github.rafaelvons.riff
 mkdir -p shots
 shot() { adb exec-out screencap -p > "shots/$1.png"; }
 # Taps the element whose text or description is exactly $1.
@@ -19,8 +19,11 @@ PY
   adb shell input tap "$x" "$y"; sleep 3
 }
 adb install -r Sigil.apk || exit 1
+# test builds end in .test
+PKG=$(adb shell pm list packages "$NS" | head -1 | tr -d "\r" | cut -d: -f2)
+echo "Installed: $PKG"
 adb logcat -c
-adb shell am start -W -n $PKG/.MainActivity
+adb shell am start -W -n $PKG/$NS.MainActivity
 sleep 8; shot 1-home
 tap Settings; shot 2-settings
 for _ in 1 2 3 4 5; do adb shell input swipe 500 1800 500 400 200; done
