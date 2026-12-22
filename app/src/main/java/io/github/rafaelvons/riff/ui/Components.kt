@@ -10,10 +10,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
@@ -48,6 +48,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -58,7 +64,7 @@ import io.github.rafaelvons.riff.data.formatClock
 import io.github.rafaelvons.riff.playback.PlayerConnection
 
 @Composable
-fun TrackRow(track: Track, player: PlayerConnection, onRemove: (() -> Unit)? = null, onClick: () -> Unit) {
+fun TrackRow(track: Track, player: PlayerConnection, removeLabel: String = "Remove from playlist", onRemove: (() -> Unit)? = null, onClick: () -> Unit) {
     val accent = LocalAccent.current
     val app = SigilApp.instance
     val library = app.library
@@ -76,7 +82,8 @@ fun TrackRow(track: Track, player: PlayerConnection, onRemove: (() -> Unit)? = n
             .fillMaxWidth()
             .clip(rounded(14.dp))
             .background(if (isCurrent) accent.copy(alpha = 0.12f) else Color.Transparent)
-            .clickable(onClick = onClick)
+            .clickable(onClickLabel = "Play", onClick = onClick)
+            .semantics { if (isCurrent) stateDescription = if (player.isPlaying) "Playing now" else "Paused" }
             .padding(start = 12.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -107,14 +114,14 @@ fun TrackRow(track: Track, player: PlayerConnection, onRemove: (() -> Unit)? = n
         }
         when {
             downloading != null -> CircularProgressIndicator(
-                progress = { downloading }, modifier = Modifier.size(16.dp), color = accent, strokeWidth = 2.dp, trackColor = SigilColors.line,
+                progress = { downloading }, modifier = Modifier.size(16.dp).semantics { contentDescription = "Downloading" }, color = accent, strokeWidth = 2.dp, trackColor = SigilColors.line,
             )
             isDownloaded -> Icon(Icons.Rounded.DownloadDone, "Downloaded", tint = SigilColors.fog, modifier = Modifier.size(16.dp))
         }
-        if (isFav) Icon(Icons.Rounded.Favorite, null, tint = accent, modifier = Modifier.padding(start = 6.dp).size(14.dp))
+        if (isFav) Icon(Icons.Rounded.Favorite, "Favorite", tint = accent, modifier = Modifier.padding(start = 6.dp).size(14.dp))
         Box {
             IconButton(onClick = { menu = true }) {
-                Icon(Icons.Rounded.MoreVert, contentDescription = "More", tint = SigilColors.fog)
+                Icon(Icons.Rounded.MoreVert, contentDescription = "More for ${track.title}", tint = SigilColors.fog)
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(
@@ -158,7 +165,7 @@ fun TrackRow(track: Track, player: PlayerConnection, onRemove: (() -> Unit)? = n
                     },
                 )
                 if (onRemove != null) DropdownMenuItem(
-                    text = { Text("Remove from playlist") },
+                    text = { Text(removeLabel) },
                     leadingIcon = { Icon(Icons.Rounded.RemoveCircleOutline, null) },
                     onClick = { onRemove(); menu = false },
                 )
@@ -169,6 +176,7 @@ fun TrackRow(track: Track, player: PlayerConnection, onRemove: (() -> Unit)? = n
 
 @Composable
 fun MiniPlayer(player: PlayerConnection, onOpen: () -> Unit) {
+    Announce(player.error)
     val track = player.current ?: return
     val accent = LocalAccent.current
     val shape = rounded(22.dp)
@@ -186,7 +194,7 @@ fun MiniPlayer(player: PlayerConnection, onOpen: () -> Unit) {
                 )
             )
             .border(0.5.dp, SigilColors.line, shape)
-            .clickable(onClick = onOpen)
+            .clickable(onClickLabel = "Open Now Playing", onClick = onOpen)
     ) {
         Row(Modifier.padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Artwork(track.artwork, size = 44.dp, radius = 10.dp)
@@ -195,13 +203,13 @@ fun MiniPlayer(player: PlayerConnection, onOpen: () -> Unit) {
                 val error = player.error
                 Text(
                     error ?: track.artist,
-                    color = if (error != null) Color(0xFFFFB066) else SigilColors.fog,
+                    color = if (error != null) SigilColors.warn else SigilColors.fog,
                     fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
             IconButton(onClick = { player.toggle() }) {
                 if (player.isLoading && !player.isPlaying) {
-                    CircularProgressIndicator(Modifier.size(22.dp), color = SigilColors.bone, strokeWidth = 2.dp)
+                    CircularProgressIndicator(Modifier.size(22.dp).semantics { contentDescription = "Loading" }, color = SigilColors.bone, strokeWidth = 2.dp)
                 } else {
                     Icon(
                         if (player.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
@@ -217,7 +225,7 @@ fun MiniPlayer(player: PlayerConnection, onOpen: () -> Unit) {
         }
         LinearProgressIndicator(
             progress = { player.progress },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 4.dp).height(2.dp),
+            modifier = Modifier.clearAndSetSemantics {}.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 4.dp).height(2.dp),
             color = accent,
             trackColor = Color.Transparent,
             drawStopIndicator = {},
@@ -227,7 +235,7 @@ fun MiniPlayer(player: PlayerConnection, onOpen: () -> Unit) {
 
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier) {
-    Text(text, fontFamily = Serif, fontSize = 30.sp, color = SigilColors.bone, modifier = modifier)
+    Text(text, fontFamily = Serif, fontSize = 30.sp, color = SigilColors.bone, modifier = modifier.semantics { heading() })
 }
 
 @Composable
@@ -241,7 +249,8 @@ fun PillButton(text: String, icon: @Composable () -> Unit, modifier: Modifier = 
         modifier
             .clip(rounded(14.dp))
             .background(if (solid) accent else SigilColors.raise)
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 48.dp)
             .padding(vertical = 12.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,

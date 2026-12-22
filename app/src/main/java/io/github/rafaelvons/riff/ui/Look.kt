@@ -11,7 +11,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -41,6 +40,10 @@ data class Look(
     val accent: Color,
     val onAccent: Color,
     val warn: Color,
+    /** Something was done or works. */
+    val good: Color,
+    /** Buttons that delete. */
+    val danger: Color,
     val serif: Boolean,
     val corners: Float,
     val panel: Float,
@@ -59,6 +62,8 @@ object SigilColors {
     val bone: Color @Composable @ReadOnlyComposable get() = LocalLook.current.bone
     val fog: Color @Composable @ReadOnlyComposable get() = LocalLook.current.fog
     val warn: Color @Composable @ReadOnlyComposable get() = LocalLook.current.warn
+    val good: Color @Composable @ReadOnlyComposable get() = LocalLook.current.good
+    val danger: Color @Composable @ReadOnlyComposable get() = LocalLook.current.danger
     val onAccent: Color @Composable @ReadOnlyComposable get() = LocalLook.current.onAccent
 }
 
@@ -107,8 +112,9 @@ fun buildLook(a: Appearance, dark: Boolean, cover: Color, system: Color?): Pair<
             dark = dark, base = base,
             raise = if (dark) Color(0x12FFFFFF) else Color(0x0D000000),
             line = if (dark) Color(0x16FFFFFF) else Color(0x17000000),
-            bone = bone.copy(alpha = a.textOpacity), fog = fog.copy(alpha = a.textOpacity),
-            accent = accent, onAccent = onColor(accent), warn = if (dark) Color(0xFFFFB066) else Color(0xFFB85C00),
+            bone = readable(bone, base, a.textOpacity), fog = readable(fog, base, a.textOpacity),
+            accent = accent, onAccent = onColor(accent), warn = if (dark) Color(0xFFFFB066) else Color(0xFF9A4B00),
+            good = if (dark) Color(0xFF7BD88F) else Color(0xFF1E6B34), danger = if (dark) Color(0xFFFF8A80) else Color(0xFFB3261E),
             serif = a.displayFont == "serif", corners = a.corners, panel = a.panelOpacity,
             glow = if (a.performance) 0f else a.glow, highlight = a.highlight, performance = a.performance,
         )
@@ -131,8 +137,9 @@ fun buildLook(a: Appearance, dark: Boolean, cover: Color, system: Color?): Pair<
             dark = dark, base = base,
             raise = c(m.surfaceContainerHigh()).copy(alpha = 0.75f),
             line = c(m.outlineVariant()).copy(alpha = 0.55f),
-            bone = c(m.onSurface()).copy(alpha = a.textOpacity), fog = c(m.onSurfaceVariant()).copy(alpha = a.textOpacity),
-            accent = primary, onAccent = c(m.onPrimary()), warn = if (dark) Color(0xFFFFB066) else Color(0xFFB85C00),
+            bone = readable(c(m.onSurface()), base, a.textOpacity), fog = readable(c(m.onSurfaceVariant()), base, a.textOpacity),
+            accent = primary, onAccent = c(m.onPrimary()), warn = if (dark) Color(0xFFFFB066) else Color(0xFF9A4B00),
+            good = if (dark) Color(0xFF7BD88F) else Color(0xFF1E6B34), danger = if (dark) Color(0xFFFF8A80) else Color(0xFFB3261E),
             serif = a.displayFont == "serif", corners = a.corners, panel = a.panelOpacity,
             glow = if (a.performance) 0f else a.glow, highlight = a.highlight, performance = a.performance,
         )
@@ -167,4 +174,18 @@ private fun dynamicScheme(palette: String, seed: Color, dark: Boolean): DynamicS
     }
 }
 
-private fun onColor(c: Color) = if (c.luminance() > 0.42f) Color(0xFF111015) else Color.White
+/** Sigil's near-black or white, whichever is easier to read on [c]. Mid tones need full black. */
+private fun onColor(c: Color): Color {
+    val best = listOf(Color(0xFF111015), Color.White).maxBy { contrast(it, c) }
+    return if (contrast(best, c) >= 4.5) best else Color.Black
+}
+
+/** From 1 (the same) to 21. Text needs 4.5, large text and icons 3. */
+internal fun contrast(text: Color, background: Color) = ColorUtils.calculateContrast(text.toArgb(), background.toArgb())
+
+/** Text at the chosen opacity, or a little more where it would get too hard to read. */
+private fun readable(text: Color, background: Color, opacity: Float): Color {
+    var a = opacity
+    while (a < 1f && contrast(text.copy(alpha = a), background) < 4.5) a += 0.02f
+    return text.copy(alpha = a.coerceAtMost(1f))
+}

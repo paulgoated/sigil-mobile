@@ -26,7 +26,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -72,6 +72,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -189,7 +191,7 @@ private fun WaveHero(
                     Text("My Wave", fontFamily = Serif, fontSize = 40.sp, lineHeight = 42.sp, color = SigilColors.bone)
                 }
                 IconButton(onClick = onRefresh, enabled = !loading) {
-                    if (loading) CircularProgressIndicator(Modifier.size(20.dp), color = SigilColors.bone, strokeWidth = 2.dp)
+                    if (loading) CircularProgressIndicator(Modifier.size(20.dp).semantics { contentDescription = "Making a new mix" }, color = SigilColors.bone, strokeWidth = 2.dp)
                     else Icon(Icons.Rounded.Refresh, "New mix", tint = SigilColors.bone)
                 }
             }
@@ -228,9 +230,9 @@ private fun WaveHero(
                 Button(
                     onClick = onShuffle,
                     enabled = wave.isNotEmpty(),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.12f), contentColor = SigilColors.bone),
+                    colors = ButtonDefaults.buttonColors(containerColor = SigilColors.bone.copy(alpha = 0.12f), contentColor = SigilColors.bone),
                 ) {
-                    Icon(Icons.Rounded.Shuffle, null)
+                    Icon(Icons.Rounded.Shuffle, "Shuffle My Wave")
                 }
             }
         }
@@ -368,10 +370,11 @@ fun SearchScreen(player: PlayerConnection) {
             }
         }
 
+        Announce(error)
         Box(Modifier.fillMaxSize()) {
             when {
                 loading -> CircularProgressIndicator(Modifier.align(Alignment.TopCenter).padding(top = 40.dp), color = accent)
-                error != null -> Text(error!!, color = Color(0xFFFFB066), modifier = Modifier.padding(20.dp))
+                error != null -> Text(error!!, color = SigilColors.warn, modifier = Modifier.padding(20.dp))
                 results.isEmpty() && !isLink -> Text(
                     "Find something to play on ${app.settings.searchSource.label}.\nPaste a YouTube, YT Music or SoundCloud playlist link to import it.",
                     color = SigilColors.fog, modifier = Modifier.align(Alignment.Center).padding(32.dp),
@@ -405,20 +408,9 @@ fun LibraryScreen(player: PlayerConnection) {
             Text("Library", fontFamily = Serif, fontSize = 44.sp, color = SigilColors.bone, modifier = Modifier.weight(1f))
             if (section == Shelfs.HISTORY && history.isNotEmpty()) TextButton(onClick = { library.clearHistory() }) { Text("Clear", color = accent) }
         }
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyRow(Modifier.selectableGroup(), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(Shelfs.entries) { s ->
-                val on = s == section
-                Text(
-                    s.label,
-                    color = if (on) SigilColors.base else SigilColors.fog,
-                    fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
-                    fontSize = 14.sp,
-                    modifier = Modifier
-                        .clip(pill())
-                        .background(if (on) accent else SigilColors.raise)
-                        .clickable { section = s }
-                        .padding(horizontal = 16.dp, vertical = 9.dp),
-                )
+                ChoiceChip(s.label, s == section) { section = s }
             }
         }
         Spacer(Modifier.height(4.dp))
@@ -546,19 +538,12 @@ private fun PhoneMusicSection(player: PlayerConnection) {
             val formats = all.groupingBy { it.format ?: "Audio" }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
             Column {
                 if (formats.size > 1) {
-                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyRow(Modifier.selectableGroup(), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(listOf("All") + formats) { f ->
-                            val on = f == (format ?: "All")
-                            Text(
+                            ChoiceChip(
                                 if (f == "All") "All formats" else "$f · ${all.count { (it.format ?: "Audio") == f }}",
-                                color = if (on) SigilColors.bone else SigilColors.fog,
-                                fontSize = 13.sp,
-                                modifier = Modifier
-                                    .clip(pill())
-                                    .background(if (on) Color.White.copy(alpha = 0.16f) else SigilColors.raise)
-                                    .clickable { format = if (f == "All") null else f }
-                                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                            )
+                                f == (format ?: "All"),
+                            ) { format = if (f == "All") null else f }
                         }
                     }
                 }
@@ -647,7 +632,7 @@ fun PlaylistScreen(id: String, player: PlayerConnection, onBack: () -> Unit) {
         title = { Text("Delete “${p.name}”?", color = SigilColors.bone) },
         text = { Text("The songs stay in your favorites and downloads.", color = SigilColors.fog) },
         confirmButton = {
-            TextButton(onClick = { confirmDelete = false; library.deletePlaylist(p.id); onBack() }) { Text("Delete", color = Color(0xFFFF8A80)) }
+            TextButton(onClick = { confirmDelete = false; library.deletePlaylist(p.id); onBack() }) { Text("Delete", color = SigilColors.danger) }
         },
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel", color = SigilColors.fog) } },
     )

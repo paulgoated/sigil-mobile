@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Edit
@@ -32,11 +34,14 @@ import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.media3.common.Player
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -56,7 +61,6 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -159,9 +163,9 @@ fun NowPlayingScreen(player: PlayerConnection, onClose: () -> Unit) {
                         Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             LyricChip("Translate", Icons.Rounded.Translate, translate) { translate = !translate }
                             Spacer(Modifier.width(8.dp))
-                            LyricChip("Edit", Icons.Rounded.Edit, false) { editLyrics = true }
+                            LyricChip("Edit", Icons.Rounded.Edit, null) { editLyrics = true }
                             Spacer(Modifier.width(8.dp))
-                            LyricChip("Full screen", Icons.Rounded.Fullscreen, false) { fullscreen = true }
+                            LyricChip("Full screen", Icons.Rounded.Fullscreen, null) { fullscreen = true }
                         }
                         LyricsPane(track, player, translate, Modifier.weight(1f))
                     }
@@ -225,20 +229,26 @@ fun NowPlayingScreen(player: PlayerConnection, onClose: () -> Unit) {
     }
 }
 
+/** [on] is null for chips that do something instead of switching on and off. */
 @Composable
-private fun LyricChip(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, on: Boolean, onClick: () -> Unit) {
+private fun LyricChip(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, on: Boolean?, onClick: () -> Unit) {
     val accent = LocalAccent.current
+    val lit = on == true
     Row(
         Modifier
+            .minimumInteractiveComponentSize()
             .clip(pill())
-            .background(if (on) accent.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.08f))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 7.dp),
+            .background(if (lit) accent.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.08f))
+            .then(
+                if (on == null) Modifier.clickable(role = Role.Button, onClick = onClick)
+                else Modifier.toggleable(on, role = Role.Switch) { onClick() }
+            )
+            .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = if (on) accent else SigilColors.fog, modifier = Modifier.size(16.dp))
+        Icon(icon, null, tint = if (lit) accent else SigilColors.fog, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(6.dp))
-        Text(label, color = if (on) SigilColors.bone else SigilColors.fog, fontSize = 13.sp)
+        Text(label, color = if (lit) SigilColors.bone else SigilColors.fog, fontSize = 13.sp)
     }
 }
 
@@ -261,7 +271,7 @@ private fun DownloadButton(track: Track) {
         },
     ) {
         when {
-            p != null -> CircularProgressIndicator(progress = { p }, modifier = Modifier.size(22.dp), color = accent, strokeWidth = 2.dp, trackColor = SigilColors.line)
+            p != null -> CircularProgressIndicator(progress = { p }, modifier = Modifier.size(22.dp).semantics { contentDescription = "Cancel download" }, color = accent, strokeWidth = 2.dp, trackColor = SigilColors.line)
             done -> Icon(Icons.Rounded.DownloadDone, "Remove download", tint = accent)
             track.isStreaming -> Icon(Icons.Rounded.Download, "Download", tint = SigilColors.fog)
             else -> Icon(Icons.Rounded.PhoneAndroid, "On this phone", tint = SigilColors.fog)
@@ -299,6 +309,7 @@ private fun Scrubber(player: PlayerConnection) {
                 dragging?.let { player.seekTo(it * total) }
                 dragging = null
             },
+            modifier = Modifier.semantics { contentDescription = "Position in the song" },
             colors = SliderDefaults.colors(
                 thumbColor = SigilColors.bone,
                 activeTrackColor = accent,
@@ -310,7 +321,7 @@ private fun Scrubber(player: PlayerConnection) {
             Spacer(Modifier.weight(1f))
             val error = player.error
             when {
-                error != null -> Text(error, color = Color(0xFFFFB066), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(4f, fill = false))
+                error != null -> Text(error, color = SigilColors.warn, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(4f, fill = false))
                 player.isLoading && !player.isPlaying -> Text("Fetching…", color = SigilColors.fog, fontSize = 12.sp)
             }
             Spacer(Modifier.weight(1f))
@@ -323,18 +334,18 @@ private fun Scrubber(player: PlayerConnection) {
 private fun Controls(player: PlayerConnection) {
     val accent = LocalAccent.current
     Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = { player.toggleShuffle() }) {
+        IconButton(onClick = { player.toggleShuffle() }, modifier = Modifier.semantics { stateDescription = if (player.shuffle) "On" else "Off" }) {
             Icon(Icons.Rounded.Shuffle, "Shuffle", tint = if (player.shuffle) accent else SigilColors.fog)
         }
         IconButton(onClick = { player.previous() }, modifier = Modifier.size(64.dp)) {
             Icon(Icons.Rounded.SkipPrevious, "Previous", tint = SigilColors.bone, modifier = Modifier.size(40.dp))
         }
         Box(
-            Modifier.size(80.dp).clip(rounded(40.dp)).background(SigilColors.bone).clickable { player.toggle() },
+            Modifier.size(80.dp).clip(rounded(40.dp)).background(SigilColors.bone).clickable(role = Role.Button) { player.toggle() },
             contentAlignment = Alignment.Center,
         ) {
             if (player.isLoading && !player.isPlaying) {
-                CircularProgressIndicator(Modifier.size(32.dp), color = SigilColors.base, strokeWidth = 3.dp)
+                CircularProgressIndicator(Modifier.size(32.dp).semantics { contentDescription = "Loading" }, color = SigilColors.base, strokeWidth = 3.dp)
             } else {
                 Icon(
                     if (player.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
@@ -347,7 +358,16 @@ private fun Controls(player: PlayerConnection) {
         IconButton(onClick = { player.next() }, modifier = Modifier.size(64.dp)) {
             Icon(Icons.Rounded.SkipNext, "Next", tint = SigilColors.bone, modifier = Modifier.size(40.dp))
         }
-        IconButton(onClick = { player.cycleRepeat() }) {
+        IconButton(
+            onClick = { player.cycleRepeat() },
+            modifier = Modifier.semantics {
+                stateDescription = when (player.repeatMode) {
+                    Player.REPEAT_MODE_ONE -> "This song"
+                    Player.REPEAT_MODE_ALL -> "All songs"
+                    else -> "Off"
+                }
+            },
+        ) {
             Icon(
                 if (player.repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                 "Repeat",
@@ -383,13 +403,12 @@ private fun QueueSheet(player: PlayerConnection) {
             item { SectionTitle("Now playing", Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) }
             item { TrackRow(now, player) {} }
         }
-        item { SectionTitle("Up next", Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) }
+        item { SectionTitle(if (player.shuffle) "Up next, shuffled" else "Up next", Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) }
         if (player.upNext.isEmpty()) item {
             Text("Sigil will add similar songs when the queue runs out.", color = SigilColors.fog, modifier = Modifier.padding(horizontal = 20.dp))
         }
-        itemsIndexed(player.upNext) { offset, track ->
-            val at = player.index + 1 + offset
-            TrackRow(track, player, onRemove = { player.removeAt(at) }) { player.jumpTo(at) }
+        items(player.upNext) { q ->
+            TrackRow(q.track, player, removeLabel = "Remove from queue", onRemove = { player.remove(q) }) { player.jumpTo(q) }
         }
     }
 }

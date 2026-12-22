@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
@@ -178,36 +177,6 @@ fun PlaylistCover(playlist: Playlist, size: Dp, radius: Dp = 14.dp) {
     }
 }
 
-/** Pill switch like the source picker on desktop. */
-@Composable
-fun <T> PillSwitch(options: List<T>, selected: T, label: (T) -> String, modifier: Modifier = Modifier, onSelect: (T) -> Unit) {
-    val accent = LocalAccent.current
-    Row(
-        modifier
-            .clip(pill())
-            .background(SigilColors.raise)
-            .border(0.5.dp, SigilColors.line, pill())
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        options.forEach { o ->
-            val on = o == selected
-            Text(
-                label(o),
-                color = if (on) SigilColors.base else SigilColors.fog,
-                fontSize = 13.sp,
-                fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
-                maxLines = 1,
-                modifier = Modifier
-                    .clip(pill())
-                    .background(if (on) accent else Color.Transparent)
-                    .clickable { onSelect(o) }
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-            )
-        }
-    }
-}
-
 @Composable
 fun NameDialog(title: String, initial: String, confirm: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
     val accent = LocalAccent.current
@@ -288,6 +257,7 @@ fun AddToPlaylistDialog(track: Track, onDismiss: () -> Unit) {
 /** The small message pill above the mini player. */
 @Composable
 fun ToastPill(modifier: Modifier = Modifier) {
+    Announce(Ui.toast)
     val text = Ui.toast ?: return
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Text(

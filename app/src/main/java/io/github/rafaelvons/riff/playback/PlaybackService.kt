@@ -6,10 +6,12 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
@@ -17,6 +19,8 @@ import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import io.github.rafaelvons.riff.MainActivity
@@ -41,6 +45,8 @@ class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var radioJob: Job? = null
+    /** Another queue is on its way, which shuffle has to start at the chosen song. */
+    private var newQueue = false
     private val app get() = SigilApp.instance
 
     override fun onCreate() {
@@ -64,6 +70,7 @@ class PlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
+        player.setShuffleOrder(PlayOrder())
         player.addListener(queueKeeper(player))
         startFader(player)
 
@@ -86,18 +93,41 @@ class PlaybackService : MediaSessionService() {
 
     /** Items from the UI only carry metadata; attach the stream address here. */
     private inner class ResolveStreams : MediaSession.Callback {
+        override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult =
+            MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailableSessionCommands(MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon().add(PLAY_NEXT).build())
+                .build()
+
+        /** Only the player itself can place a song in the shuffled order, so "Play next" is a command of its own. */
+        override fun onCustomCommand(
+            session: MediaSession, controller: MediaSession.ControllerInfo, customCommand: SessionCommand, args: Bundle,
+        ): ListenableFuture<SessionResult> {
+            if (customCommand != PLAY_NEXT) return super.onCustomCommand(session, controller, customCommand, args)
+            (session.player as ExoPlayer).playNext(resolve(MediaItem.fromBundle(args)))
+            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+        }
+
+        override fun onSetMediaItems(
+            mediaSession: MediaSession, controller: MediaSession.ControllerInfo,
+            mediaItems: MutableList<MediaItem>, startIndex: Int, startPositionMs: Long,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            newQueue = true
+            return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
+        }
+
         override fun onAddMediaItems(
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,
             mediaItems: MutableList<MediaItem>,
         ): ListenableFuture<MutableList<MediaItem>> {
-            val resolved = mediaItems.map { item ->
-                val track = item.toTrack() ?: trackFromId(item.mediaId)
-                val uri = track?.let(::uriFor)
-                if (uri == null) item else item.buildUpon().setUri(uri).build()
-            }.toMutableList()
-            return Futures.immediateFuture(resolved)
+            return Futures.immediateFuture(mediaItems.map(::resolve).toMutableList())
         }
+    }
+
+    private fun resolve(item: MediaItem): MediaItem {
+        val track = item.toTrack() ?: trackFromId(item.mediaId)
+        val uri = track?.let(::uriFor) ?: return item
+        return item.buildUpon().setUri(uri).build()
     }
 
     private fun trackFromId(mediaId: String): Track? {
@@ -111,11 +141,21 @@ class PlaybackService : MediaSessionService() {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             mediaItem?.toTrack()?.let { app.library.recordPlay(it) }
             val backend = app.backend() ?: return
-            val next = player.currentMediaItemIndex + 1
-            if (next < player.mediaItemCount) player.getMediaItemAt(next).toTrack()
+            val upcoming = player.currentTimeline.upcoming(player.currentMediaItemIndex, player.shuffleModeEnabled)
+            upcoming.firstOrNull()?.let { player.getMediaItemAt(it).toTrack() }
                 ?.takeIf { it.isStreaming && !app.downloads.isDownloaded(it) }
                 ?.let(backend::prefetch)
-            if (app.settings.autoplay && player.mediaItemCount - player.currentMediaItemIndex <= 2) extendWithRadio(player)
+            if (app.settings.autoplay && upcoming.size <= 1) extendWithRadio(player)
+        }
+
+        override fun onShuffleModeEnabledChanged(on: Boolean) {
+            if (on) player.shuffleFromHere()
+        }
+
+        override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+            if (!newQueue || reason != Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) return
+            newQueue = false
+            if (player.shuffleModeEnabled) player.shuffleFromHere()
         }
     }
 
@@ -181,5 +221,10 @@ class PlaybackService : MediaSessionService() {
         }
         session = null
         super.onDestroy()
+    }
+
+    companion object {
+        /** Puts the song in the arguments (a MediaItem bundle) right after the current one. */
+        val PLAY_NEXT = SessionCommand("io.github.rafaelvons.riff.PLAY_NEXT", Bundle.EMPTY)
     }
 }

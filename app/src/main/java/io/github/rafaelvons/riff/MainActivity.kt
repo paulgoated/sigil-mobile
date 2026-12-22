@@ -1,6 +1,7 @@
 package io.github.rafaelvons.riff
 
 import android.os.Bundle
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import java.io.File
 import io.github.rafaelvons.riff.ui.rememberCoverColors
 import io.github.rafaelvons.riff.ui.buildLook
@@ -130,9 +131,11 @@ private fun SigilRoot(player: PlayerConnection) {
     BackHandler(enabled = !showNowPlaying && Ui.openPlaylist != null) { Ui.openPlaylist = null }
 
     val density = LocalDensity.current
+    // "Interface size" makes things smaller, but never harder to tap.
+    val touch = 48.dp / a.uiScale.coerceAtMost(1f)
     val scaled = Density(density.density * a.uiScale, density.fontScale * a.fontScale)
 
-    CompositionLocalProvider(LocalLook provides look, LocalAccent provides accent, LocalDensity provides scaled) {
+    CompositionLocalProvider(LocalLook provides look, LocalAccent provides accent, LocalDensity provides scaled, LocalMinimumInteractiveComponentSize provides touch) {
         MaterialTheme(colorScheme = scheme) {
             DownloadMessages()
             Box(Modifier.fillMaxSize()) {

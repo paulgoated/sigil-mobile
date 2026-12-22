@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Pause
@@ -156,7 +155,7 @@ fun LyricsList(
         if (active >= 0) listState.animateScrollToItem((active - if (big) 1 else 2).coerceAtLeast(0))
     }
     val size: TextUnit = if (big) 40.sp else if (synced) 30.sp else 24.sp
-    val dim = SigilColors.bone.copy(alpha = 0.38f)
+    val dim = SigilColors.bone.copy(alpha = 0.58f)
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize(),
@@ -173,14 +172,14 @@ fun LyricsList(
             val color = when {
                 !synced -> SigilColors.bone.copy(alpha = 0.85f)
                 isActive -> SigilColors.bone
-                i < active -> SigilColors.bone.copy(alpha = 0.28f)
+                i < active -> SigilColors.bone.copy(alpha = 0.46f)
                 else -> dim
             }
             Column(
                 Modifier
                     .fillMaxWidth()
                     .clip(rounded(12.dp))
-                    .clickable(enabled = line.time != null) { line.time?.let(player::seekTo) }
+                    .clickable(enabled = line.time != null, onClickLabel = "Play from here") { line.time?.let(player::seekTo) }
                     .padding(vertical = if (big) 12.dp else 9.dp),
                 horizontalAlignment = if (center) Alignment.CenterHorizontally else Alignment.Start,
             ) {
@@ -197,7 +196,7 @@ fun LyricsList(
                     Text(
                         tr,
                         fontSize = if (big) 18.sp else 15.sp,
-                        color = if (isActive) accent.copy(alpha = 0.9f) else SigilColors.fog.copy(alpha = 0.7f),
+                        color = if (isActive) accent.copy(alpha = 0.9f) else SigilColors.fog,
                         textAlign = if (center) TextAlign.Center else TextAlign.Start,
                         modifier = Modifier.padding(top = 2.dp),
                     )
@@ -262,7 +261,7 @@ fun FullscreenLyrics(track: Track, player: PlayerConnection, translation: Boolea
                     Text(track.artist, color = SigilColors.fog, fontSize = 13.sp, maxLines = 1)
                 }
                 IconButton(onClick = { player.toggle() }) {
-                    Icon(if (player.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play/pause", tint = SigilColors.bone)
+                    Icon(if (player.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (player.isPlaying) "Pause" else "Play", tint = SigilColors.bone)
                 }
             }
         }
@@ -309,7 +308,7 @@ fun LyricsEditor(track: Track, player: PlayerConnection, current: List<LyricLine
                         Ui.lyricsVersion++
                         Ui.say("Back to LRCLIB lyrics")
                         onClose()
-                    }) { Text("Reset", color = Color(0xFFFF8A80)) }
+                    }) { Text("Reset", color = SigilColors.danger) }
                     Spacer(Modifier.weight(1f))
                     TextButton(onClick = { syncing = true }, enabled = text.isNotBlank()) { Text("Tap to sync", color = accent) }
                     Button(
@@ -367,7 +366,7 @@ private fun TapSync(lines: List<String>, player: PlayerConnection, onCancel: () 
                         fontSize = if (i == next) 26.sp else 20.sp,
                         color = when {
                             i == next -> SigilColors.bone
-                            i < next -> SigilColors.bone.copy(alpha = 0.4f)
+                            i < next -> SigilColors.bone.copy(alpha = 0.5f)
                             else -> SigilColors.bone.copy(alpha = 0.6f)
                         },
                     )
@@ -381,7 +380,7 @@ private fun TapSync(lines: List<String>, player: PlayerConnection, onCancel: () 
                 if (!player.isPlaying) player.toggle()
             }) { Icon(Icons.Rounded.Replay, "Start over", tint = SigilColors.fog) }
             IconButton(onClick = { player.toggle() }) {
-                Icon(if (player.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play/pause", tint = SigilColors.bone)
+                Icon(if (player.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (player.isPlaying) "Pause" else "Play", tint = SigilColors.bone)
             }
             IconButton(enabled = times.isNotEmpty(), onClick = {
                 times.removeAt(times.lastIndex)
@@ -409,11 +408,11 @@ private fun TapSync(lines: List<String>, player: PlayerConnection, onCancel: () 
             contentAlignment = Alignment.Center,
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.TouchApp, null, tint = if (next < lines.size) SigilColors.base else SigilColors.fog, modifier = Modifier.size(28.dp))
+                Icon(Icons.Rounded.TouchApp, null, tint = if (next < lines.size) SigilColors.onAccent else SigilColors.fog, modifier = Modifier.size(28.dp))
                 Spacer(Modifier.width(10.dp))
                 Text(
                     if (next < lines.size) "Tap · line ${next + 1} of ${lines.size}" else "All lines timed — Save",
-                    color = if (next < lines.size) SigilColors.base else SigilColors.fog,
+                    color = if (next < lines.size) SigilColors.onAccent else SigilColors.fog,
                     fontWeight = FontWeight.SemiBold, fontSize = 17.sp,
                 )
             }
