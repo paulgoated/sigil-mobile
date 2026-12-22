@@ -14,10 +14,6 @@
 Unduh `Sigil.apk` dari [rilis terbaru](https://github.com/paulgoated/sigil-mobile/releases/latest) lalu buka di HP (Android 8 ke atas).
 Setelah itu Sigil mengecek versi baru sendiri: Settings, About.
 
-## Rilis
-
-Actions, Build, Run workflow, centang "Publish a release". Butuh secret `SIGIL_KEYSTORE` (keystore dalam base64) dan `SIGIL_KEYSTORE_PASSWORD`.
-
 ## Lisensi
 
 [GNU GPL 3.0](LICENSE), karena memakai NewPipe Extractor. Lisensi pihak lain ada di [NOTICE.md](NOTICE.md).
