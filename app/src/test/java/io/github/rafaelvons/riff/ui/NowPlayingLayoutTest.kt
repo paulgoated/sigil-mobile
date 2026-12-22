@@ -3,6 +3,7 @@ package io.github.rafaelvons.riff.ui
 import android.content.ComponentName
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Paint
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
@@ -85,6 +86,32 @@ class NowPlayingLayoutTest {
         assertEquals(TITLE, player.current?.title)
     }
 
+    /** Not a check, but pictures of glass on a dark and a light cover. */
+    private fun onCover(name: String, dark: Boolean) {
+        val picture = Bitmap.createBitmap(544, 544, Bitmap.Config.ARGB_8888)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        with(Canvas(picture)) {
+            drawColor(if (dark) 0xFF2A1757.toInt() else 0xFFFBF3DF.toInt())
+            val colors = if (dark) listOf(0xFFFF7A9C, 0xFFFFB03A, 0xFF53D6F2, 0xFF07060F) else listOf(0xFFFFCF4A, 0xFFFF8C70, 0xFF8EDFCF, 0xFFFFB7D5)
+            for (i in 0 until 40) { paint.color = colors[i % 4].toInt(); drawCircle((i * 97 % 544).toFloat(), (i * 61 % 544).toFloat(), if (dark) 22f else 60f, paint) }
+        }
+        val file = File("build/cover-$dark.png")
+        file.outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        player.play(listOf(Track("2", Source.LOCAL, "Lampu Teras", "Ruang Tunggu", artwork = "file://${file.absolutePath}")), 0)
+        settle()
+        show(name, dark = dark)
+        repeat(20) { settle(); compose.waitForIdle() }
+        save(name)
+        compose.onNodeWithText("Queue").performClick()
+        compose.waitForIdle()
+        save("$name-queue")
+        for (t in TABS) assertTrue(compose.onNodeWithText(t).bounds().width > 20.dp)
+    }
+
+    @Test @Config(qualifiers = "w360dp-h740dp-xhdpi") fun darkCover() = onCover("cover-dark", dark = true)
+    @Test @Config(qualifiers = "w360dp-h740dp-xhdpi") fun lightCover() = onCover("cover-light", dark = false)
+    @Test @Config(qualifiers = "w740dp-h340dp-land-xhdpi") fun landscapeCover() = onCover("cover-land", dark = true)
+
     private fun settle() = repeat(20) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(5) }
 
     @After fun stop() {
@@ -93,8 +120,8 @@ class NowPlayingLayoutTest {
         settle()
     }
 
-    private fun show(name: String, font: Float = 1f, ui: Float = 1f) {
-        val (look, _) = buildLook(Appearance(), true, Color(0xFFB9A3FF), null)
+    private fun show(name: String, font: Float = 1f, ui: Float = 1f, dark: Boolean = true) {
+        val (look, _) = buildLook(Appearance(), dark, Color(0xFFB9A3FF), null)
         compose.setContent {
             val d = LocalDensity.current
             CompositionLocalProvider(
@@ -110,8 +137,7 @@ class NowPlayingLayoutTest {
         val file = File("build/now-playing/$name.png").apply { parentFile!!.mkdirs() }
         val view = (compose.onRoot().fetchSemanticsNode().root as ViewRootForTest).view
         compose.runOnIdle {
-            val picture = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-            view.draw(Canvas(picture))
+            val picture = drawn(view)
             file.outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
     }
@@ -128,7 +154,7 @@ class NowPlayingLayoutTest {
 
     private fun checkAllVisible(cover: Boolean, ui: Float = 1f) {
         val root = compose.onRoot().bounds()
-        val parts = CONTROLS.associateWith(::named) + ("title" to compose.onNodeWithText(TITLE).bounds()) +
+        val parts = CONTROLS.associateWith(::named) + TABS.associateWith { compose.onNodeWithText(it).bounds() } + ("title" to compose.onNodeWithText(TITLE).bounds()) +
             (if (cover) mapOf("cover" to compose.onNodeWithTag("cover").bounds()) else emptyMap())
         for ((name, r) in parts) {
             assertTrue("$name $r is outside $root", r.left >= 0.dp && r.top >= 0.dp && r.right <= root.right && r.bottom <= root.bottom)
@@ -142,10 +168,10 @@ class NowPlayingLayoutTest {
 
     private fun checkLyrics(name: String, minHeight: Int) {
         compose.mainClock.autoAdvance = false // lyrics follow the song on every frame, so they're never idle
-        compose.onNodeWithContentDescription("Show lyrics").performClick()
+        compose.onNodeWithText("Lyrics").performClick()
         compose.mainClock.advanceTimeBy(2000)
         save("$name-lyrics")
-        val controls = CONTROLS.map { if (it == "Show lyrics") "Hide lyrics" else it }.map(::named)
+        val controls = CONTROLS.map(::named) + TABS.map { compose.onNodeWithText(it).bounds() }
         val root = compose.onRoot().bounds()
         val pane = compose.onNodeWithTag("lyrics").bounds()
         val chip = compose.onNodeWithText("Translate").bounds()
@@ -158,12 +184,12 @@ class NowPlayingLayoutTest {
         assertTrue("lyrics only get ${pane.height}", pane.height >= minHeight.dp)
     }
 
-    @Test @Config(qualifiers = "w411dp-h891dp-xhdpi") fun tall() { show("tall"); checkAllVisible(cover = true); checkLyrics("tall", 300) }
+    @Test @Config(qualifiers = "w411dp-h891dp-xhdpi") fun tall() { show("tall"); checkAllVisible(cover = false); checkLyrics("tall", 300) }
 
     // Minus the system bars, about what 360 x 640 leaves.
-    @Test @Config(qualifiers = "w360dp-h560dp-xhdpi") fun short() { show("short"); checkAllVisible(cover = true); checkLyrics("short", 150) }
+    @Test @Config(qualifiers = "w360dp-h560dp-xhdpi") fun short() { show("short"); checkAllVisible(cover = false); checkLyrics("short", 150) }
 
-    @Test @Config(qualifiers = "w360dp-h560dp-xhdpi") fun shortWithLargeText() { show("short-text", font = 1.5f); checkAllVisible(cover = true) }
+    @Test @Config(qualifiers = "w360dp-h560dp-xhdpi") fun shortWithLargeText() { show("short-text", font = 1.5f); checkAllVisible(cover = false) }
 
     @Test @Config(qualifiers = "w740dp-h312dp-land-xhdpi") fun landscape() {
         show("landscape")
@@ -181,19 +207,20 @@ class NowPlayingLayoutTest {
 
     @Test @Config(qualifiers = "w1280dp-h752dp-land-xhdpi") fun tablet() { show("tablet"); checkAllVisible(cover = true); checkLyrics("tablet", 400) }
 
-    @Test @Config(qualifiers = "w411dp-h400dp-xhdpi") fun halfScreen() { show("half"); checkAllVisible(cover = true) }
+    @Test @Config(qualifiers = "w411dp-h400dp-xhdpi") fun halfScreen() { show("half"); checkAllVisible(cover = false) }
 
     @Test @Config(qualifiers = "w411dp-h200dp-xhdpi") fun tinyWindowScrolls() {
         show("tiny")
         assertEquals(0, compose.onAllNodesWithTag("cover").fetchSemanticsNodes().size)
-        compose.onNodeWithContentDescription("Up next").performScrollTo()
-        assertTrue(named("Up next").bottom <= 200.5.dp)
+        compose.onNodeWithText("Queue").performScrollTo()
+        assertTrue(compose.onNodeWithText("Queue").bounds().bottom <= 200.5.dp)
     }
 
     private companion object {
         const val TITLE = "Lampu Teras yang Masih Menyala Sampai Kau Pulang"
         const val CURRENT = "lampu teras masih menyala"
         val TRANSPORT = listOf("Shuffle", "Previous", "Next", "Repeat")
-        val CONTROLS = TRANSPORT + listOf("Close", "Audio", "Position in the song", "Show lyrics", "On this phone", "Add to playlist", "Up next", "Add to favorites")
+        val TABS = listOf("Cover", "Lyrics", "Queue")
+        val CONTROLS = TRANSPORT + listOf("Close", "Audio", "Position in the song", "More", "Add to favorites")
     }
 }

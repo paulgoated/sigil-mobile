@@ -1,5 +1,16 @@
 package io.github.rafaelvons.riff
 
+import io.github.rafaelvons.riff.ui.rememberGlassBackdrop
+import io.github.rafaelvons.riff.ui.behindGlass
+import io.github.rafaelvons.riff.ui.LocalBottomInset
+import io.github.rafaelvons.riff.ui.LocalGlass
+import io.github.rafaelvons.riff.ui.GlassTabs
+import io.github.rafaelvons.riff.ui.GlassTab
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import android.os.Bundle
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import java.io.File
@@ -115,17 +126,20 @@ private fun SigilRoot(player: PlayerConnection) {
         s.primary
     } else null
     val (look, scheme) = remember(a, isDark, cover.accent, system) { buildLook(a, isDark, cover.accent, system) }
-    val (darkLook, darkScheme) = remember(a, cover.accent, system, isDark) {
-        if (isDark) look to scheme else buildLook(a, true, cover.accent, system)
+    // Now Playing sits on the cover, so that decides whether it's light or dark.
+    val coverIsDark = cover.luminance < 0.55f
+    val (coverLook, coverScheme) = remember(a, cover.accent, system, isDark, coverIsDark) {
+        if (isDark == coverIsDark) look to scheme else buildLook(a, coverIsDark, cover.accent, system)
     }
     val accent = look.accent
 
     // status bar icons follow light / dark
     val view = LocalView.current
+    val darkBehindBars = if (showNowPlaying && player.current != null) coverIsDark else isDark
     SideEffect {
         val window = (view.context as? android.app.Activity)?.window ?: return@SideEffect
-        WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !isDark
-        WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = !isDark
+        WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !darkBehindBars
+        WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = !darkBehindBars
     }
 
     BackHandler(enabled = showNowPlaying) { showNowPlaying = false }
@@ -139,49 +153,69 @@ private fun SigilRoot(player: PlayerConnection) {
     CompositionLocalProvider(LocalLook provides look, LocalAccent provides accent, LocalDensity provides scaled, LocalMinimumInteractiveComponentSize provides touch) {
         MaterialTheme(colorScheme = scheme) {
             DownloadMessages()
+            val glass = rememberGlassBackdrop(settings.glass && !a.performance)
+            val keep = rememberSaveableStateHolder()
             Box(Modifier.fillMaxSize()) {
-                Backdrop(a, look, player.current?.artwork)
                 Scaffold(
                     // Now Playing covers this, also for TalkBack.
                     modifier = if (showNowPlaying && player.current != null) Modifier.clearAndSetSemantics {} else Modifier,
                     containerColor = Color.Transparent,
                     bottomBar = {
-                        Column {
-                            ToastPill()
-                            MiniPlayer(player) { showNowPlaying = true }
-                            NavigationBar(containerColor = look.base.copy(alpha = look.panel)) {
-                                listOf(
-                                    Triple("Home", Icons.Rounded.Home, 0),
-                                    Triple("Search", Icons.Rounded.Search, 1),
-                                    Triple("Library", Icons.Rounded.LibraryMusic, 2),
-                                ).forEach { (label, icon, i) ->
-                                    NavigationBarItem(
-                                        selected = tab == i && Ui.openPlaylist == null,
-                                        onClick = { tab = i; Ui.openPlaylist = null },
-                                        icon = { Icon(icon, label) },
-                                        label = { Text(label) },
-                                        colors = NavigationBarItemDefaults.colors(
-                                            selectedIconColor = look.onAccent,
-                                            selectedTextColor = SigilColors.bone,
-                                            indicatorColor = accent,
-                                            unselectedIconColor = SigilColors.fog,
-                                            unselectedTextColor = SigilColors.fog,
-                                        ),
-                                    )
+                        val tabs = listOf(GlassTab("Home", Icons.Rounded.Home), GlassTab("Search", Icons.Rounded.Search), GlassTab("Library", Icons.Rounded.LibraryMusic))
+                        CompositionLocalProvider(LocalGlass provides glass) {
+                            Column {
+                                ToastPill()
+                                MiniPlayer(player) { showNowPlaying = true }
+                                if (glass != null) GlassTabs(
+                                    tabs, if (Ui.openPlaylist == null) tab else -1,
+                                    Modifier.navigationBarsPadding().padding(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 8.dp),
+                                ) { tab = it; Ui.openPlaylist = null }
+                                else NavigationBar(containerColor = look.base.copy(alpha = look.panel)) {
+                                    tabs.forEachIndexed { i, (label, icon) ->
+                                        NavigationBarItem(
+                                            selected = tab == i && Ui.openPlaylist == null,
+                                            onClick = { tab = i; Ui.openPlaylist = null },
+                                            icon = { Icon(icon!!, label) },
+                                            label = { Text(label) },
+                                            colors = NavigationBarItemDefaults.colors(
+                                                selectedIconColor = look.onAccent,
+                                                selectedTextColor = SigilColors.bone,
+                                                indicatorColor = accent,
+                                                unselectedIconColor = SigilColors.fog,
+                                                unselectedTextColor = SigilColors.fog,
+                                            ),
+                                        )
+                                    }
                                 }
                             }
                         }
                     },
                 ) { padding ->
-                    Box(Modifier.padding(padding)) {
-                        when (tab) {
-                            0 -> HomeScreen(player, openAppearance = { showAppearance = true }) { showSettings = true }
-                            1 -> SearchScreen(player)
-                            else -> LibraryScreen(player)
-                        }
-                        val open = Ui.openPlaylist
-                        AnimatedVisibility(visible = open != null, enter = fadeIn(), exit = fadeOut()) {
-                            if (open != null) PlaylistScreen(open, player) { Ui.openPlaylist = null }
+                    // With glass, everything goes on below the bars.
+                    val below = padding.calculateBottomPadding()
+                    Box(Modifier.fillMaxSize().behindGlass(glass)) {
+                        Backdrop(a, look, player.current?.artwork)
+                        val sides = LocalLayoutDirection.current
+                        CompositionLocalProvider(LocalBottomInset provides if (glass != null) below else 0.dp) {
+                            Box(
+                                Modifier.padding(
+                                    padding.calculateStartPadding(sides), padding.calculateTopPadding(), padding.calculateEndPadding(sides),
+                                    if (glass != null) 0.dp else below,
+                                )
+                            ) {
+                                // Keeps filters and scroll positions of the tabs you're not on.
+                                keep.SaveableStateProvider(tab) {
+                                    when (tab) {
+                                        0 -> HomeScreen(player, openAppearance = { showAppearance = true }) { showSettings = true }
+                                        1 -> SearchScreen(player)
+                                        else -> LibraryScreen(player)
+                                    }
+                                }
+                                val open = Ui.openPlaylist
+                                AnimatedVisibility(visible = open != null, enter = fadeIn(), exit = fadeOut()) {
+                                    if (open != null) PlaylistScreen(open, player) { Ui.openPlaylist = null }
+                                }
+                            }
                         }
                     }
                 }
@@ -191,9 +225,8 @@ private fun SigilRoot(player: PlayerConnection) {
                     enter = slideInVertically { it },
                     exit = slideOutVertically { it },
                 ) {
-                    // Now Playing sits on dark artwork, so it always uses the dark version of the look.
-                    CompositionLocalProvider(LocalLook provides darkLook, LocalAccent provides darkLook.accent) {
-                        MaterialTheme(colorScheme = darkScheme) {
+                    CompositionLocalProvider(LocalLook provides coverLook, LocalAccent provides coverLook.accent) {
+                        MaterialTheme(colorScheme = coverScheme) {
                             NowPlayingScreen(player) { showNowPlaying = false }
                         }
                     }

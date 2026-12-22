@@ -154,7 +154,7 @@ fun AppearanceScreen(onClose: () -> Unit) {
                     SliderRow("Picture opacity", a.bgOpacity, 0.05f..1f, ::pct) { v -> set { it.copy(bgOpacity = v) } }
                     SliderRow("Picture blur", a.bgBlur, 0f..40f, { "${it.roundToInt()} px" }) { v -> set { it.copy(bgBlur = v) } }
                 }
-                SliderRow("Now playing blur", a.npBlur, 0f..100f, { "${it.roundToInt()} px" }, ends = "Sharp" to "Soft") { v -> set { it.copy(npBlur = v) } }
+                SliderRow("Blur behind lyrics and queue", a.npBlur, 0f..100f, { "${it.roundToInt()} px" }, ends = "Sharp" to "Soft") { v -> set { it.copy(npBlur = v) } }
 
                 Head("Interface")
                 SliderRow("Interface size", a.uiScale, 0.85f..1.2f, ::pct, ends = "Compact" to "Large", steps = 6) { v -> set { it.copy(uiScale = v) } }
@@ -166,9 +166,14 @@ fun AppearanceScreen(onClose: () -> Unit) {
                     { if (it < 0.15f) "Sharp" else if (it > 1.85f) "Round" else "${(it * 16).roundToInt()} px" },
                     ends = "Sharp" to "Round",
                 ) { v -> set { it.copy(corners = v) } }
+                if (glassSupported) SwitchRow(
+                    "Liquid glass",
+                    if (a.performance) "Off while performance mode is on." else "See-through bars and panels that bend what's behind them.",
+                    settings.glass, Modifier.padding(top = 10.dp),
+                ) { settings.updateGlass(it) }
                 SliderRow("Panel opacity", a.panelOpacity, 0.2f..1f, ::pct) { v -> set { it.copy(panelOpacity = v) } }
                 SliderRow("Text opacity", a.textOpacity, 0.5f..1f, ::pct) { v -> set { it.copy(textOpacity = v) } }
-                SwitchRow("Performance mode", "Turns off blur and glow. Saves battery on older phones.", a.performance, Modifier.padding(top = 10.dp)) { v -> set { it.copy(performance = v) } }
+                SwitchRow("Performance mode", "Turns off blur, glow and glass. Saves battery on older phones.", a.performance, Modifier.padding(top = 10.dp)) { v -> set { it.copy(performance = v) } }
             }
         }
     }

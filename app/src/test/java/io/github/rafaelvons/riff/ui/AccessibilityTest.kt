@@ -109,8 +109,10 @@ class AccessibilityTest {
             check("good", l.good, l.base, 4.5)
             check("danger", l.danger, l.base, 4.5)
             check("onAccent", l.onAccent, l.accent, 4.5)
-            // Lyrics always sit on the dark version of the look.
-            if (dark) check("sung lyrics", l.bone.copy(alpha = 0.46f).compositeOver(l.base), l.base, 3.0)
+check("sung lyrics", l.bone.copy(alpha = 0.52f).compositeOver(l.base), l.base, 3.0)
+            // Glass, on the worst there could be behind it.
+            val worst = if (dark) Color.White else Color.Black
+            check("text on glass", l.bone.copy(alpha = 1f), l.base.copy(alpha = glassTint(l)).compositeOver(worst), 4.5)
         }
         assertTrue(problems.size.toString() + "\n" + problems.take(12).joinToString("\n"), problems.isEmpty())
     }

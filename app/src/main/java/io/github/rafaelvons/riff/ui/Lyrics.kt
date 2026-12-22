@@ -170,7 +170,7 @@ fun LyricsList(
         listState.animateScrollToItem((active - before).coerceAtLeast(0))
     }
     val size: TextUnit = if (big) 40.sp else if (synced) 30.sp else 24.sp
-    val dim = SigilColors.bone.copy(alpha = 0.58f)
+    val dim = SigilColors.bone.copy(alpha = 0.64f)
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize(),
@@ -187,7 +187,7 @@ fun LyricsList(
             val color = when {
                 !synced -> SigilColors.bone.copy(alpha = 0.85f)
                 isActive -> SigilColors.bone
-                i < active -> SigilColors.bone.copy(alpha = 0.46f)
+                i < active -> SigilColors.bone.copy(alpha = 0.52f)
                 else -> dim
             }
             Column(
@@ -254,12 +254,12 @@ fun FullscreenLyrics(track: Track, player: PlayerConnection, translation: Boolea
         onDispose { view.keepScreenOn = false }
     }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
+        Box(Modifier.fillMaxSize().background(SigilColors.base)) {
             AsyncImage(
                 model = track.artwork, contentDescription = null, contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize().blur(90.dp), alpha = 0.45f,
             )
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
+            Box(Modifier.fillMaxSize().background(SigilColors.base.copy(alpha = if (LocalLook.current.dark) 0.55f else 0.8f)))
             val lines = lyrics.lines
             when {
                 lines != null -> LyricsList(lines, player, tr, Modifier.padding(horizontal = 28.dp), big = true, center = true)

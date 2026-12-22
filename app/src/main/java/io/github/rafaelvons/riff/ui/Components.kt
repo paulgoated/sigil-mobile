@@ -180,53 +180,56 @@ fun MiniPlayer(player: PlayerConnection, onOpen: () -> Unit) {
     val track = player.current ?: return
     val accent = LocalAccent.current
     val shape = rounded(22.dp)
+    val glass = LocalGlass.current != null
+    val text = if (glass) SigilColors.onGlass else SigilColors.bone
     Column(
         Modifier
-            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .padding(horizontal = 10.dp, vertical = if (glass) 4.dp else 6.dp)
             .fillMaxWidth()
-            .clip(shape)
-            .background(
-                Brush.horizontalGradient(
-                    listOf(
-                        accent.copy(alpha = 0.22f).compositeOver(SigilColors.base).copy(alpha = LocalLook.current.panel),
-                        SigilColors.base.copy(alpha = LocalLook.current.panel),
+            .then(
+                if (glass) Modifier.glass(shape)
+                else Modifier.clip(shape).background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            accent.copy(alpha = 0.22f).compositeOver(SigilColors.base).copy(alpha = LocalLook.current.panel),
+                            SigilColors.base.copy(alpha = LocalLook.current.panel),
+                        )
                     )
-                )
+                ).border(0.5.dp, SigilColors.line, shape)
             )
-            .border(0.5.dp, SigilColors.line, shape)
             .clickable(onClickLabel = "Open Now Playing", onClick = onOpen)
     ) {
         Row(Modifier.padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Artwork(track.artwork, size = 44.dp, radius = 10.dp)
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                Text(track.title, color = SigilColors.bone, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(track.title, color = text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val error = player.error
                 Text(
                     error ?: track.artist,
-                    color = if (error != null) SigilColors.warn else SigilColors.fog,
+                    color = if (glass) text else if (error != null) SigilColors.warn else SigilColors.fog,
                     fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
             IconButton(onClick = { player.toggle() }) {
                 if (player.isLoading && !player.isPlaying) {
-                    CircularProgressIndicator(Modifier.size(22.dp).semantics { contentDescription = "Loading" }, color = SigilColors.bone, strokeWidth = 2.dp)
+                    CircularProgressIndicator(Modifier.size(22.dp).semantics { contentDescription = "Loading" }, color = text, strokeWidth = 2.dp)
                 } else {
                     Icon(
                         if (player.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = if (player.isPlaying) "Pause" else "Play",
-                        tint = SigilColors.bone,
+                        tint = text,
                         modifier = Modifier.size(30.dp),
                     )
                 }
             }
             IconButton(onClick = { player.next() }) {
-                Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = SigilColors.bone)
+                Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = text)
             }
         }
         LinearProgressIndicator(
             progress = { player.progress },
             modifier = Modifier.clearAndSetSemantics {}.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 4.dp).height(2.dp),
-            color = accent,
+            color = if (glass) SigilColors.glassAccent else accent,
             trackColor = Color.Transparent,
             drawStopIndicator = {},
         )

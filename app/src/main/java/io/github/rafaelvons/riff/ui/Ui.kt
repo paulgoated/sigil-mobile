@@ -60,6 +60,7 @@ import kotlinx.coroutines.launch
 object Ui {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
+    val search = SearchState(scope)
     var openPlaylist by mutableStateOf<String?>(null)
     var addToPlaylist by mutableStateOf<Track?>(null)
     var toast by mutableStateOf<String?>(null)
