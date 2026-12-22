@@ -49,14 +49,6 @@ tap Home; tap Library; shot 7-list-again
 tap "Open Now Playing" || tap "Tone 1"; shot 8-playing
 tap Queue; shot 9-queue
 adb logcat -d > shots/logcat.txt
-# TEMPORARY: pictures in the log
-pip install -q pillow; python3 - <<'PY'
-import base64, glob, io
-from PIL import Image
-for f in sorted(glob.glob("shots/[5-9]*.png")):
-    i = Image.open(f).convert("RGB"); i.thumbnail((720, 1200)); o = io.BytesIO(); i.save(o, "JPEG", quality=80)
-    print("SHOT", f, base64.b64encode(o.getvalue()).decode())
-PY
 # only our own crashes count, not those of other apps on the emulator
 if grep -A25 "Process: $PKG," shots/logcat.txt; then echo "::error::The app crashed."; exit 1; fi
 if grep "Glass shader failed" shots/logcat.txt; then echo "::error::Android refused the glass shader."; exit 1; fi
