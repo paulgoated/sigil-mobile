@@ -18,18 +18,8 @@ PY
   if [ -z "${x:-}" ]; then echo "::warning::Not on screen: $1"; return 1; fi
   adb shell input tap "$x" "$y"; sleep 3
 }
-adb install -r Sigil.apk || exit 1
-# test builds end in .test
-PKG=$(adb shell pm list packages "$NS" | head -1 | tr -d "\r" | cut -d: -f2)
-echo "Installed: $PKG"
-adb logcat -c
-adb shell am start -W -n $PKG/$NS.MainActivity
-sleep 8; shot 1-home
-tap Settings; shot 2-settings
-for _ in 1 2 3 4 5; do adb shell input swipe 500 1800 500 400 200; done
-sleep 2; shot 3-about
-tap "Check for updates"; sleep 5; shot 4-update
-# Play a song from the phone: glass bars over a list, and Now Playing.
+# Puts twelve songs on the phone that the app may read.
+songs() {
 python3 - <<'PY'
 import math, struct, wave
 w = wave.open("tone.wav", "wb"); w.setnchannels(1); w.setsampwidth(2); w.setframerate(8000)
@@ -38,6 +28,38 @@ PY
 for i in $(seq 12); do adb push tone.wav "/sdcard/Music/Tone $i.wav" > /dev/null; done
 adb shell content call --uri content://media --method scan_volume --arg external_primary > /dev/null
 adb shell pm grant $PKG android.permission.READ_MEDIA_AUDIO
+}
+# A release has to install over the last one, with the same key, and find its data.
+if [ "${PUBLISH:-}" = true ]; then
+  PKG=$NS
+  curl -fsSL -o old.apk "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/Sigil.apk" && adb install old.apk || exit 1
+  songs
+  adb shell am start -W -n $PKG/$NS.MainActivity; sleep 8
+  tap Library; adb shell input swipe 900 480 100 480 300; sleep 1
+  tap "On this phone"; tap "Tone 1"; sleep 5; shot 0-old
+  adb shell am force-stop $PKG
+  adb install -r Sigil.apk || { echo "::error::It doesn't install over the last release."; exit 1; }
+  adb logcat -c
+  adb shell am start -W -n $PKG/$NS.MainActivity; sleep 8
+  tap Library; adb shell input swipe 900 480 100 480 300; sleep 1
+  tap History; shot 0-updated
+  if ! tap "Tone 1" || grep -q "No history yet" shots/ui.xml; then echo "::error::The history of the last release is gone."; exit 1; fi
+  adb shell am force-stop $PKG
+  echo "Updated from the last release, and its history is there."
+fi
+adb install -r Sigil.apk || exit 1
+# test builds end in .test
+PKG=$(adb shell pm list packages "$NS" | head -1 | tr -d "\r" | cut -d: -f2)
+echo "Installed: $PKG"
+[ "${PUBLISH:-}" = true ] || adb logcat -c
+adb shell am start -W -n $PKG/$NS.MainActivity
+sleep 8; shot 1-home
+tap Settings; shot 2-settings
+for _ in 1 2 3 4 5; do adb shell input swipe 500 1800 500 400 200; done
+sleep 2; shot 3-about
+tap "Check for updates"; sleep 5; shot 4-update
+# Play a song from the phone: glass bars over a list, and Now Playing.
+songs
 adb shell am force-stop $PKG
 adb shell am start -W -n $PKG/$NS.MainActivity; sleep 5
 tap Library
