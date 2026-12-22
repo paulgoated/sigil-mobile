@@ -37,6 +37,9 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
+      - name: Test the Rust core
+        run: cargo test --locked --manifest-path core/Cargo.toml
+
       - name: Prepare the release key
         if: env.PUBLISH == 'true'
         env:
