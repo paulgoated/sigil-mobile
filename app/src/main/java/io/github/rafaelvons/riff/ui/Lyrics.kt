@@ -66,6 +66,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -162,64 +164,84 @@ fun LyricsList(
     val active = if (!synced) -1 else lines.indexOfLast { (it.time ?: Double.MAX_VALUE) <= position + 0.15 }
     val listState = rememberLazyListState()
     val density = LocalDensity.current
-    LaunchedEffect(active) {
-        if (active < 0) return@LaunchedEffect
+    // Someone who scrolls the lyrics is reading them, so they stay put until a while after that.
+    var browsing by remember(lines) { mutableStateOf(false) }
+    var following by remember { mutableIntStateOf(0) } // our own scrolling; one may start before the last has ended
+    LaunchedEffect(lines) {
+        snapshotFlow { (listState.isScrollInProgress && following == 0) to player.isPlaying }.collectLatest { (byHand, playing) ->
+            if (byHand) browsing = true
+            else if (browsing && playing) { delay(BROWSE_MS); browsing = false }
+        }
+    }
+    LaunchedEffect(active, browsing) {
+        if (active < 0 || browsing) return@LaunchedEffect
         // Lines before the current one, as far as there's room: in landscape it would end up below the edge.
         val height = snapshotFlow { listState.layoutInfo.viewportSize.height }.first { it > 0 }
         val before = if (height < with(density) { (if (big) 560.dp else 400.dp).toPx() }) 0 else if (big) 1 else 2
-        listState.animateScrollToItem((active - before).coerceAtLeast(0))
+        following++
+        try { listState.animateScrollToItem((active - before).coerceAtLeast(0)) } finally { following-- }
     }
     val size: TextUnit = if (big) 40.sp else if (synced) 30.sp else 24.sp
     val dim = SigilColors.bone.copy(alpha = 0.64f)
-    LazyColumn(
-        state = listState,
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(vertical = if (big) 160.dp else 80.dp),
-        horizontalAlignment = if (center) Alignment.CenterHorizontally else Alignment.Start,
-    ) {
-        itemsIndexed(lines) { i, line ->
-            val isActive = i == active
-            val text: AnnotatedString = if (isActive && app.settings.karaokeWords && line.time != null) {
-                val next = lines.getOrNull(i + 1)?.time ?: (line.time + 6.0)
-                val sung = min(next - line.time, max(1.2, line.text.length * 0.075 + 0.6))
-                karaoke(line.text, ((position - line.time) / sung).toFloat().coerceIn(0f, 1f), SigilColors.bone, dim)
-            } else AnnotatedString(line.text)
-            val color = when {
-                !synced -> SigilColors.bone.copy(alpha = 0.85f)
-                isActive -> SigilColors.bone
-                i < active -> SigilColors.bone.copy(alpha = 0.52f)
-                else -> dim
-            }
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(rounded(12.dp))
-                    .clickable(enabled = line.time != null, onClickLabel = "Play from here") { line.time?.let(player::seekTo) }
-                    .padding(vertical = if (big) 12.dp else 9.dp),
-                horizontalAlignment = if (center) Alignment.CenterHorizontally else Alignment.Start,
-            ) {
-                Text(
-                    text,
-                    fontFamily = Serif,
-                    fontSize = size,
-                    lineHeight = size * 1.14f,
-                    color = color,
-                    textAlign = if (center) TextAlign.Center else TextAlign.Start,
-                )
-                val tr = translation?.getOrNull(i)
-                if (!tr.isNullOrBlank() && tr != line.text && line.text != "♪") {
+    Box(modifier.fillMaxSize()) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(vertical = if (big) 160.dp else 80.dp),
+            horizontalAlignment = if (center) Alignment.CenterHorizontally else Alignment.Start,
+        ) {
+            itemsIndexed(lines) { i, line ->
+                val isActive = i == active
+                val text: AnnotatedString = if (isActive && app.settings.karaokeWords && line.time != null) {
+                    val next = lines.getOrNull(i + 1)?.time ?: (line.time + 6.0)
+                    val sung = min(next - line.time, max(1.2, line.text.length * 0.075 + 0.6))
+                    karaoke(line.text, ((position - line.time) / sung).toFloat().coerceIn(0f, 1f), SigilColors.bone, dim)
+                } else AnnotatedString(line.text)
+                val color = when {
+                    !synced -> SigilColors.bone.copy(alpha = 0.85f)
+                    isActive -> SigilColors.bone
+                    i < active -> SigilColors.bone.copy(alpha = 0.52f)
+                    else -> dim
+                }
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(rounded(12.dp))
+                        .clickable(enabled = line.time != null, onClickLabel = "Play from here") { line.time?.let(player::seekTo); browsing = false }
+                        .padding(vertical = if (big) 12.dp else 9.dp),
+                    horizontalAlignment = if (center) Alignment.CenterHorizontally else Alignment.Start,
+                ) {
                     Text(
-                        tr,
-                        fontSize = if (big) 18.sp else 15.sp,
-                        color = if (isActive) accent.copy(alpha = 0.9f) else SigilColors.fog,
+                        text,
+                        fontFamily = Serif,
+                        fontSize = size,
+                        lineHeight = size * 1.14f,
+                        color = color,
                         textAlign = if (center) TextAlign.Center else TextAlign.Start,
-                        modifier = Modifier.padding(top = 2.dp),
                     )
+                    val tr = translation?.getOrNull(i)
+                    if (!tr.isNullOrBlank() && tr != line.text && line.text != "♪") {
+                        Text(
+                            tr,
+                            fontSize = if (big) 18.sp else 15.sp,
+                            color = if (isActive) accent.copy(alpha = 0.9f) else SigilColors.fog,
+                            textAlign = if (center) TextAlign.Center else TextAlign.Start,
+                            modifier = Modifier.padding(top = 2.dp),
+                        )
+                    }
                 }
             }
         }
+        if (browsing && active >= 0) Button(
+            onClick = { browsing = false },
+            colors = ButtonDefaults.buttonColors(containerColor = SigilColors.bone, contentColor = SigilColors.base),
+            modifier = Modifier.align(Alignment.BottomCenter).then(if (big) Modifier.navigationBarsPadding() else Modifier).padding(bottom = 8.dp),
+        ) { Text("Back to current line") }
     }
 }
+
+/** How long lyrics stay where someone scrolled them while the song plays. */
+private const val BROWSE_MS = 5000L
 
 /** Colors words that have been sung; the word being sung fades in. */
 private fun karaoke(text: String, progress: Float, on: Color, off: Color): AnnotatedString = buildAnnotatedString {

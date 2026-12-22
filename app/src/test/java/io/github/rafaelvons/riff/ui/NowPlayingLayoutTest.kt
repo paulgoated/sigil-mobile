@@ -8,11 +8,16 @@ import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableState
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -206,6 +211,50 @@ class NowPlayingLayoutTest {
     @Test @Config(qualifiers = "w740dp-h360dp-land-xhdpi") fun landscapeWithSmallInterface() { show("landscape-ui", ui = 0.8f); checkAllVisible(cover = true, ui = 0.8f) }
 
     @Test @Config(qualifiers = "w1280dp-h752dp-land-xhdpi") fun tablet() { show("tablet"); checkAllVisible(cover = true); checkLyrics("tablet", 400) }
+
+    @Test @Config(qualifiers = "w411dp-h891dp-xhdpi") fun lyricsStayWhereTheyAreScrolled() {
+        show("browse")
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("Lyrics").performClick()
+        compose.mainClock.advanceTimeBy(2000)
+        fun back() = compose.onAllNodesWithText("Back to current line") // a collection remembers what it found first
+        fun shown(line: String) = compose.onAllNodesWithText(line).fetchSemanticsNodes().any { it.boundsInRoot.height > 0 }
+        fun drag() {
+            compose.onNodeWithTag("lyrics").performTouchInput { swipeDown(startY = height * .3f, endY = height * .9f) }
+            compose.mainClock.advanceTimeBy(2000)
+        }
+        val top = "hujan turun 0"
+        back().assertCountEquals(0)
+        assertTrue(!shown(top))
+
+        drag()
+        assertTrue("dragged to the top", shown(top))
+        player.seekTo(68.0)
+        compose.mainClock.advanceTimeBy(10_000)
+        assertTrue("another line moved the lyrics", shown(top))
+        save("browse-lyrics")
+        back().assertCountEquals(1)[0].performClick()
+        compose.mainClock.advanceTimeBy(2000)
+        back().assertCountEquals(0)
+        assertTrue("back at the current line", shown("tanpa banyak kata 8") && !shown(top))
+
+        // While the song plays they go back by themselves, but not at once.
+        @Suppress("UNCHECKED_CAST")
+        val playing = PlayerConnection::class.java.getDeclaredField("isPlaying\$delegate").apply { isAccessible = true }.get(player) as MutableState<Boolean>
+        playing.value = true
+        drag(); drag()
+        back().assertCountEquals(1)
+        assertTrue(shown(top))
+        compose.mainClock.advanceTimeBy(6000)
+        back().assertCountEquals(0)
+        assertTrue(!shown(top))
+
+        // Playing from a tapped line follows the song again.
+        drag(); drag()
+        compose.onNodeWithText(top).performClick()
+        compose.mainClock.advanceTimeBy(500)
+        back().assertCountEquals(0)
+    }
 
     @Test @Config(qualifiers = "w411dp-h400dp-xhdpi") fun halfScreen() { show("half"); checkAllVisible(cover = false) }
 

@@ -52,6 +52,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import io.github.rafaelvons.riff.SigilApp
 import io.github.rafaelvons.riff.data.CloudClient
 import io.github.rafaelvons.riff.data.Source
@@ -68,6 +70,11 @@ fun SettingsScreen(openAppearance: () -> Unit, onClose: () -> Unit) {
     var testing by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
 
+    // Everything else here applies right away, so leaving in any way keeps the server too.
+    fun save() { if (server != settings.serverUrl || token != settings.token) settings.updateServer(server, token) }
+    fun leave() { save(); onClose() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { save() } // turning the phone, or going to copy the token elsewhere
+
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = accent,
         unfocusedBorderColor = SigilColors.line,
@@ -75,7 +82,7 @@ fun SettingsScreen(openAppearance: () -> Unit, onClose: () -> Unit) {
         focusedLabelColor = accent,
     )
 
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = ::leave, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
             Modifier
                 .fillMaxSize()
@@ -159,7 +166,7 @@ fun SettingsScreen(openAppearance: () -> Unit, onClose: () -> Unit) {
             val look = settings.appearance
             Row(
                 Modifier.fillMaxWidth().clip(rounded(18.dp)).background(SigilColors.raise)
-                    .clickable { onClose(); openAppearance() }.padding(16.dp),
+                    .clickable { leave(); openAppearance() }.padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Icons.Rounded.Palette, null, tint = accent)
@@ -190,10 +197,10 @@ fun SettingsScreen(openAppearance: () -> Unit, onClose: () -> Unit) {
 
             Spacer(Modifier.height(8.dp))
             Button(
-                onClick = { if (settings.useServer) settings.updateServer(server, token); onClose() },
+                onClick = ::leave,
                 colors = ButtonDefaults.buttonColors(containerColor = SigilColors.bone, contentColor = SigilColors.base),
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("Save") }
+            ) { Text("Done") }
             Text("Lyrics from LRCLIB. Translations by Google Translate.", color = SigilColors.fog, fontSize = 12.sp)
         }
     }
