@@ -69,6 +69,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Brush
 import coil3.compose.AsyncImage
 import io.github.rafaelvons.riff.playback.PlayerConnection
 import io.github.rafaelvons.riff.ui.AddToPlaylistDialog
@@ -199,7 +203,7 @@ private fun SigilRoot(player: PlayerConnection) {
                         CompositionLocalProvider(LocalBottomInset provides if (glass != null) below else 0.dp) {
                             Box(
                                 Modifier.padding(
-                                    padding.calculateStartPadding(sides), padding.calculateTopPadding(), padding.calculateEndPadding(sides),
+                                    padding.calculateStartPadding(sides), 0.dp, padding.calculateEndPadding(sides), // the screens leave room for the status bar themselves
                                     if (glass != null) 0.dp else below,
                                 )
                             ) {
@@ -217,6 +221,12 @@ private fun SigilRoot(player: PlayerConnection) {
                                 }
                             }
                         }
+                        // Lists fade out before the system's own buttons.
+                        if (glass != null) Box(
+                            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                                .background(Brush.verticalGradient(0f to look.base.copy(alpha = 0f), 0.4f to look.base.copy(alpha = 0.9f), 1f to look.base))
+                                .navigationBarsPadding().height(16.dp)
+                        )
                     }
                 }
 
