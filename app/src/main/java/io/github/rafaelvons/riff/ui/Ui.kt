@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
@@ -61,6 +60,7 @@ import kotlinx.coroutines.launch
 object Ui {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
+    val search = SearchState(scope)
     var openPlaylist by mutableStateOf<String?>(null)
     var addToPlaylist by mutableStateOf<Track?>(null)
     var toast by mutableStateOf<String?>(null)
@@ -141,7 +141,7 @@ object Ui {
 
     private suspend fun matchAll(wanted: List<Importer.Wanted>): List<Track> {
         say("Finding ${minOf(wanted.size, Importer.MAX_SONGS)} songs on YT Music…")
-        return Importer.match(SigilApp.instance.device, wanted) { done, total ->
+        return Importer.match(SigilApp.instance.http, SigilApp.instance.device, wanted) { done, total ->
             if (done % 3 == 0 || done == total) scope.launch { say("Finding songs on YT Music… $done/$total") }
         }.also { if (it.isEmpty()) throw java.io.IOException("Couldn't find these songs on YT Music.") }
     }
@@ -174,36 +174,6 @@ fun PlaylistCover(playlist: Playlist, size: Dp, radius: Dp = 14.dp) {
         arts.isNotEmpty() -> Artwork(arts.first(), size = size, radius = radius)
         else -> Box(Modifier.size(size).clip(shape).background(SigilColors.raise), Alignment.Center) {
             Icon(Icons.Rounded.LibraryMusic, null, tint = SigilColors.fog, modifier = Modifier.size(size / 3))
-        }
-    }
-}
-
-/** Pill switch like the source picker on desktop. */
-@Composable
-fun <T> PillSwitch(options: List<T>, selected: T, label: (T) -> String, modifier: Modifier = Modifier, onSelect: (T) -> Unit) {
-    val accent = LocalAccent.current
-    Row(
-        modifier
-            .clip(pill())
-            .background(SigilColors.raise)
-            .border(0.5.dp, SigilColors.line, pill())
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        options.forEach { o ->
-            val on = o == selected
-            Text(
-                label(o),
-                color = if (on) SigilColors.base else SigilColors.fog,
-                fontSize = 13.sp,
-                fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
-                maxLines = 1,
-                modifier = Modifier
-                    .clip(pill())
-                    .background(if (on) accent else Color.Transparent)
-                    .clickable { onSelect(o) }
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-            )
         }
     }
 }
@@ -288,6 +258,7 @@ fun AddToPlaylistDialog(track: Track, onDismiss: () -> Unit) {
 /** The small message pill above the mini player. */
 @Composable
 fun ToastPill(modifier: Modifier = Modifier) {
+    Announce(Ui.toast)
     val text = Ui.toast ?: return
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Text(

@@ -1,35 +1,23 @@
 package io.github.rafaelvons.riff.ui
 
 import androidx.compose.foundation.background
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import io.github.rafaelvons.riff.data.Appearance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
-import coil3.compose.AsyncImage
 import io.github.rafaelvons.riff.BuildConfig
 import io.github.rafaelvons.riff.data.Translator
 import io.github.rafaelvons.riff.data.Updater
 import androidx.compose.ui.platform.LocalUriHandler
-import java.io.File
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -41,7 +29,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -50,8 +37,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -61,13 +46,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import io.github.rafaelvons.riff.SigilApp
 import io.github.rafaelvons.riff.data.CloudClient
 import io.github.rafaelvons.riff.data.Source
@@ -84,6 +70,11 @@ fun SettingsScreen(openAppearance: () -> Unit, onClose: () -> Unit) {
     var testing by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
 
+    // Everything else here applies right away, so leaving in any way keeps the server too.
+    fun save() { if (server != settings.serverUrl || token != settings.token) settings.updateServer(server, token) }
+    fun leave() { save(); onClose() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { save() } // turning the phone, or going to copy the token elsewhere
+
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = accent,
         unfocusedBorderColor = SigilColors.line,
@@ -91,7 +82,7 @@ fun SettingsScreen(openAppearance: () -> Unit, onClose: () -> Unit) {
         focusedLabelColor = accent,
     )
 
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = ::leave, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
             Modifier
                 .fillMaxSize()
@@ -102,21 +93,12 @@ fun SettingsScreen(openAppearance: () -> Unit, onClose: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text("Settings", fontFamily = Serif, fontSize = 44.sp, color = SigilColors.bone)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Use my cloud server", color = SigilColors.bone, fontSize = 16.sp)
-                    Text(
-                        if (settings.useServer) "Songs are found and fetched by your server."
-                        else "Off: Sigil finds and plays songs straight from YouTube and SoundCloud on this phone.",
-                        color = SigilColors.fog, fontSize = 13.sp,
-                    )
-                }
-                Switch(
-                    checked = settings.useServer,
-                    onCheckedChange = { settings.updateUseServer(it); result = null },
-                    colors = SwitchDefaults.colors(checkedTrackColor = accent, checkedThumbColor = SigilColors.base),
-                )
-            }
+            SwitchRow(
+                "Use my cloud server",
+                if (settings.useServer) "Songs are found and fetched by your server."
+                else "Off: Sigil finds and plays songs straight from YouTube and SoundCloud on this phone.",
+                settings.useServer,
+            ) { settings.updateUseServer(it); result = null }
             if (settings.useServer) {
                 Text("Cloud server", color = SigilColors.fog, fontSize = 13.sp)
                 OutlinedTextField(
@@ -166,30 +148,25 @@ fun SettingsScreen(openAppearance: () -> Unit, onClose: () -> Unit) {
                         else Text("Test connection", color = SigilColors.bone)
                     }
                 }
+                Announce(result?.second)
                 result?.let { (ok, msg) ->
-                    Text(msg, color = if (ok) Color(0xFF7BD88F) else Color(0xFFFFB066), fontSize = 14.sp)
+                    Text(msg, color = if (ok) SigilColors.good else SigilColors.warn, fontSize = 14.sp)
                 }
             }
 
             Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Autoplay similar songs", color = SigilColors.bone, fontSize = 16.sp)
-                    Text("When the queue ends, keep playing a radio based on the last YouTube or YT Music song.", color = SigilColors.fog, fontSize = 13.sp)
-                }
-                Switch(
-                    checked = settings.autoplay,
-                    onCheckedChange = { settings.updateAutoplay(it) },
-                    colors = SwitchDefaults.colors(checkedTrackColor = accent, checkedThumbColor = SigilColors.base),
-                )
-            }
+            SwitchRow(
+                "Autoplay similar songs",
+                "When the queue ends, keep playing a radio based on the last YouTube or YT Music song.",
+                settings.autoplay,
+            ) { settings.updateAutoplay(it) }
 
             QualitySection()
             Text("Look", fontFamily = Serif, fontSize = 28.sp, color = SigilColors.bone, modifier = Modifier.padding(top = 12.dp))
             val look = settings.appearance
             Row(
                 Modifier.fillMaxWidth().clip(rounded(18.dp)).background(SigilColors.raise)
-                    .clickable { onClose(); openAppearance() }.padding(16.dp),
+                    .clickable { leave(); openAppearance() }.padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Icons.Rounded.Palette, null, tint = accent)
@@ -220,10 +197,10 @@ fun SettingsScreen(openAppearance: () -> Unit, onClose: () -> Unit) {
 
             Spacer(Modifier.height(8.dp))
             Button(
-                onClick = { if (settings.useServer) settings.updateServer(server, token); onClose() },
+                onClick = ::leave,
                 colors = ButtonDefaults.buttonColors(containerColor = SigilColors.bone, contentColor = SigilColors.base),
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("Save") }
+            ) { Text("Done") }
             Text("Lyrics from LRCLIB. Translations by Google Translate.", color = SigilColors.fog, fontSize = 12.sp)
         }
     }

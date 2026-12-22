@@ -26,7 +26,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -62,7 +62,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -72,6 +71,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -87,7 +88,6 @@ import io.github.rafaelvons.riff.data.Source
 import io.github.rafaelvons.riff.data.Track
 import io.github.rafaelvons.riff.data.formatClock
 import io.github.rafaelvons.riff.playback.PlayerConnection
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 // ───────────────────────── Home ─────────────────────────
@@ -105,7 +105,7 @@ fun HomeScreen(player: PlayerConnection, openAppearance: () -> Unit, openSetting
 
     LaunchedEffect(app.settings.ready) { if (app.settings.ready) app.wave.refresh() }
 
-    LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = 24.dp)) {
+    LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = 24.dp + LocalBottomInset.current)) {
         item {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -189,7 +189,7 @@ private fun WaveHero(
                     Text("My Wave", fontFamily = Serif, fontSize = 40.sp, lineHeight = 42.sp, color = SigilColors.bone)
                 }
                 IconButton(onClick = onRefresh, enabled = !loading) {
-                    if (loading) CircularProgressIndicator(Modifier.size(20.dp), color = SigilColors.bone, strokeWidth = 2.dp)
+                    if (loading) CircularProgressIndicator(Modifier.size(20.dp).semantics { contentDescription = "Making a new mix" }, color = SigilColors.bone, strokeWidth = 2.dp)
                     else Icon(Icons.Rounded.Refresh, "New mix", tint = SigilColors.bone)
                 }
             }
@@ -228,9 +228,9 @@ private fun WaveHero(
                 Button(
                     onClick = onShuffle,
                     enabled = wave.isNotEmpty(),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.12f), contentColor = SigilColors.bone),
+                    colors = ButtonDefaults.buttonColors(containerColor = SigilColors.bone.copy(alpha = 0.12f), contentColor = SigilColors.bone),
                 ) {
-                    Icon(Icons.Rounded.Shuffle, null)
+                    Icon(Icons.Rounded.Shuffle, "Shuffle My Wave")
                 }
             }
         }
@@ -278,56 +278,25 @@ private fun PlaylistShelf(playlists: List<Playlist>) {
 @Composable
 fun SearchScreen(player: PlayerConnection) {
     val app = SigilApp.instance
-    val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     val accent = LocalAccent.current
-    var query by rememberSaveable { mutableStateOf("") }
-    var results by remember { mutableStateOf<List<Track>>(emptyList()) }
-    var loading by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var job by remember { mutableStateOf<Job?>(null) }
-    val isLink = Ui.looksLikePlaylistLink(query)
+    val search = rememberSaveable(saver = SearchState.saver) { Ui.search }
+    val isLink = Ui.looksLikePlaylistLink(search.query)
 
     fun doSearch() {
-        val q = query.trim()
-        if (q.isEmpty()) return
-        if (Ui.looksLikePlaylistLink(q)) {
-            focus.clearFocus()
-            Ui.importPlaylist(q)
-            return
-        }
-        val client = app.backend()
-        if (client == null) {
-            error = "Fill in the cloud server in Settings, or turn the server off."
-            return
-        }
+        if (search.query.isBlank()) return
         focus.clearFocus()
-        job?.cancel()
-        loading = true
-        error = null
-        val source = app.settings.searchSource.takeIf { it in Source.searchable } ?: Source.YTM
-        job = scope.launch {
-            try {
-                val found = client.search(q, source)
-                results = found
-                if (found.isEmpty()) error = "No results for “$q” on ${source.label}."
-            } catch (e: Exception) {
-                results = emptyList()
-                error = e.message ?: "Search failed."
-            } finally {
-                loading = false
-            }
-        }
+        if (isLink) Ui.importPlaylist(search.query.trim()) else search.run()
     }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Text("Search", fontFamily = Serif, fontSize = 44.sp, color = SigilColors.bone, modifier = Modifier.padding(start = 20.dp, top = 8.dp))
         OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
+            value = search.query,
+            onValueChange = { search.query = it },
             placeholder = { Text("Songs, artists, or a playlist link") },
             leadingIcon = { Icon(if (isLink) Icons.Rounded.Link else Icons.Rounded.Search, null) },
-            trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Close, "Clear") } },
+            trailingIcon = { if (search.query.isNotEmpty()) IconButton(onClick = { search.query = "" }) { Icon(Icons.Rounded.Close, "Clear") } },
             singleLine = true,
             shape = rounded(16.dp),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -346,20 +315,20 @@ fun SearchScreen(player: PlayerConnection) {
             selected = app.settings.searchSource,
             label = { it.label },
             modifier = Modifier.padding(horizontal = 16.dp),
-        ) { s -> app.settings.updateSearchSource(s); if (query.isNotBlank() && !isLink) doSearch() }
+        ) { s -> app.settings.updateSearchSource(s); if (search.query.isNotBlank() && !isLink) doSearch() }
 
         if (isLink) {
             Row(
                 Modifier.padding(16.dp).fillMaxWidth().clip(rounded(20.dp)).background(accent.copy(alpha = 0.14f))
-                    .clickable(enabled = !Ui.importing) { focus.clearFocus(); Ui.importPlaylist(query) }.padding(16.dp),
+                    .clickable(enabled = !Ui.importing) { focus.clearFocus(); Ui.importPlaylist(search.query) }.padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Icons.Rounded.Link, null, tint = accent)
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                    val service = Ui.linkService(query)
+                    val service = Ui.linkService(search.query)
                     Text("Import this $service playlist", color = SigilColors.bone, fontWeight = FontWeight.SemiBold)
                     Text(
-                        if (Importer.service(query) != null) "Sigil reads the song list and finds each song on YT Music."
+                        if (Importer.service(search.query) != null) "Sigil reads the song list and finds each song on YT Music."
                         else "Saves it to your Library so you can play it here.",
                         color = SigilColors.fog, fontSize = 13.sp,
                     )
@@ -368,17 +337,18 @@ fun SearchScreen(player: PlayerConnection) {
             }
         }
 
-        Box(Modifier.fillMaxSize()) {
+        Announce(search.error)
+        Box(Modifier.fillMaxSize().padding(bottom = if (search.results.isEmpty()) LocalBottomInset.current else 0.dp)) {
             when {
-                loading -> CircularProgressIndicator(Modifier.align(Alignment.TopCenter).padding(top = 40.dp), color = accent)
-                error != null -> Text(error!!, color = Color(0xFFFFB066), modifier = Modifier.padding(20.dp))
-                results.isEmpty() && !isLink -> Text(
+                search.loading -> CircularProgressIndicator(Modifier.align(Alignment.TopCenter).padding(top = 40.dp), color = accent)
+                search.error != null -> Text(search.error!!, color = SigilColors.warn, modifier = Modifier.padding(20.dp))
+                search.results.isEmpty() && !isLink -> Text(
                     "Find something to play on ${app.settings.searchSource.label}.\nPaste a YouTube, YT Music or SoundCloud playlist link to import it.",
                     color = SigilColors.fog, modifier = Modifier.align(Alignment.Center).padding(32.dp),
                 )
-                else -> LazyColumn(contentPadding = PaddingValues(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 16.dp)) {
-                    itemsIndexed(results) { i, track ->
-                        TrackRow(track, player) { player.play(results, i) }
+                else -> LazyColumn(contentPadding = PaddingValues(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 16.dp + LocalBottomInset.current)) {
+                    itemsIndexed(search.results) { i, track ->
+                        TrackRow(track, player) { player.play(search.results, i) }
                     }
                 }
             }
@@ -405,20 +375,9 @@ fun LibraryScreen(player: PlayerConnection) {
             Text("Library", fontFamily = Serif, fontSize = 44.sp, color = SigilColors.bone, modifier = Modifier.weight(1f))
             if (section == Shelfs.HISTORY && history.isNotEmpty()) TextButton(onClick = { library.clearHistory() }) { Text("Clear", color = accent) }
         }
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyRow(Modifier.selectableGroup(), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(Shelfs.entries) { s ->
-                val on = s == section
-                Text(
-                    s.label,
-                    color = if (on) SigilColors.base else SigilColors.fog,
-                    fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
-                    fontSize = 14.sp,
-                    modifier = Modifier
-                        .clip(pill())
-                        .background(if (on) accent else SigilColors.raise)
-                        .clickable { section = s }
-                        .padding(horizontal = 16.dp, vertical = 9.dp),
-                )
+                ChoiceChip(s.label, s == section) { section = s }
             }
         }
         Spacer(Modifier.height(4.dp))
@@ -438,10 +397,10 @@ fun LibraryScreen(player: PlayerConnection) {
 @Composable
 private fun TrackList(tracks: List<Track>, player: PlayerConnection, emptyTitle: String, emptyBody: String, header: String? = null) {
     if (tracks.isEmpty()) {
-        EmptyState(emptyTitle, emptyBody)
+        EmptyState(emptyTitle, emptyBody, Modifier.padding(bottom = LocalBottomInset.current))
         return
     }
-    LazyColumn(contentPadding = PaddingValues(start = 4.dp, end = 4.dp, bottom = 16.dp)) {
+    LazyColumn(contentPadding = PaddingValues(start = 4.dp, end = 4.dp, bottom = 16.dp + LocalBottomInset.current)) {
         item {
             Column {
                 if (header != null) Text(header, color = SigilColors.fog, fontSize = 13.sp, modifier = Modifier.padding(start = 16.dp, top = 8.dp))
@@ -470,7 +429,7 @@ private fun PlaylistsSection() {
     var importing by remember { mutableStateOf(false) }
     var pasting by remember { mutableStateOf(false) }
 
-    LazyColumn(contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 16.dp)) {
+    LazyColumn(contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 16.dp + LocalBottomInset.current)) {
         item {
             Column(Modifier.padding(horizontal = 8.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -525,7 +484,7 @@ private fun PhoneMusicSection(player: PlayerConnection) {
         mutableStateOf(ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED)
     }
     var tracks by remember { mutableStateOf<List<Track>?>(null) }
-    var format by rememberSaveable { mutableStateOf<String?>(null) }
+    var chosen by rememberSaveable { mutableStateOf<String?>(null) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
 
     LaunchedEffect(granted) {
@@ -533,32 +492,26 @@ private fun PhoneMusicSection(player: PlayerConnection) {
     }
 
     when {
-        !granted -> Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        !granted -> Column(Modifier.fillMaxSize().padding(bottom = LocalBottomInset.current).padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             Text("Music on this phone", fontFamily = Serif, fontSize = 28.sp, color = SigilColors.bone)
             Text("Let Sigil read your music files to play them here, offline.", color = SigilColors.fog, fontSize = 14.sp, modifier = Modifier.padding(vertical = 8.dp))
             Button(onClick = { ask.launch(permission) }, colors = ButtonDefaults.buttonColors(containerColor = SigilColors.bone, contentColor = SigilColors.base)) {
                 Text("Allow access")
             }
         }
-        tracks == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator(color = LocalAccent.current) }
+        tracks == null -> Box(Modifier.fillMaxSize().padding(bottom = LocalBottomInset.current), Alignment.Center) { CircularProgressIndicator(color = LocalAccent.current) }
         else -> {
             val all = tracks!!
             val formats = all.groupingBy { it.format ?: "Audio" }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
+            val format = chosen?.takeIf { it in formats } // its last song may be gone by now
             Column {
                 if (formats.size > 1) {
-                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyRow(Modifier.selectableGroup(), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(listOf("All") + formats) { f ->
-                            val on = f == (format ?: "All")
-                            Text(
+                            ChoiceChip(
                                 if (f == "All") "All formats" else "$f · ${all.count { (it.format ?: "Audio") == f }}",
-                                color = if (on) SigilColors.bone else SigilColors.fog,
-                                fontSize = 13.sp,
-                                modifier = Modifier
-                                    .clip(pill())
-                                    .background(if (on) Color.White.copy(alpha = 0.16f) else SigilColors.raise)
-                                    .clickable { format = if (f == "All") null else f }
-                                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                            )
+                                f == (format ?: "All"),
+                            ) { chosen = if (f == "All") null else f }
                         }
                     }
                 }
@@ -592,7 +545,7 @@ fun PlaylistScreen(id: String, player: PlayerConnection, onBack: () -> Unit) {
 
     LazyColumn(
         Modifier.fillMaxSize().background(SigilColors.base.copy(alpha = 0.92f)).statusBarsPadding(),
-        contentPadding = PaddingValues(start = 4.dp, end = 4.dp, bottom = 16.dp),
+        contentPadding = PaddingValues(start = 4.dp, end = 4.dp, bottom = 16.dp + LocalBottomInset.current),
     ) {
         item {
             Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -647,7 +600,7 @@ fun PlaylistScreen(id: String, player: PlayerConnection, onBack: () -> Unit) {
         title = { Text("Delete “${p.name}”?", color = SigilColors.bone) },
         text = { Text("The songs stay in your favorites and downloads.", color = SigilColors.fog) },
         confirmButton = {
-            TextButton(onClick = { confirmDelete = false; library.deletePlaylist(p.id); onBack() }) { Text("Delete", color = Color(0xFFFF8A80)) }
+            TextButton(onClick = { confirmDelete = false; library.deletePlaylist(p.id); onBack() }) { Text("Delete", color = SigilColors.danger) }
         },
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel", color = SigilColors.fog) } },
     )

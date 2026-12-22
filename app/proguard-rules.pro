@@ -7,6 +7,12 @@
 -keepclasseswithmembers class io.github.rafaelvons.riff.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
+
+# Rust finds these by name.
+-keep class io.github.rafaelvons.riff.data.Core { native <methods>; }
+-keep interface io.github.rafaelvons.riff.data.Core$Host { *; }
+-keepclassmembers class * implements io.github.rafaelvons.riff.data.Core$Host { *; }
+
 -dontwarn org.slf4j.**
 -dontwarn okhttp3.internal.platform.**
 -dontwarn org.conscrypt.**

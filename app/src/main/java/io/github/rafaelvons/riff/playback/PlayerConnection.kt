@@ -24,8 +24,14 @@ import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
+/** A song waiting to play, and its position in the player's queue. */
+data class QueuedTrack(val at: Int, val track: Track)
+
 /** UI-side view of the player, exposed as Compose state. Talks to [PlaybackService] through a MediaController. */
-class PlayerConnection(context: Context) {
+class PlayerConnection(
+    context: Context,
+    token: SessionToken = SessionToken(context, ComponentName(context, PlaybackService::class.java)),
+) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var controller: MediaController? = null
 
@@ -39,9 +45,8 @@ class PlayerConnection(context: Context) {
         private set
     var duration by mutableDoubleStateOf(0.0)
         private set
-    var queue by mutableStateOf<List<Track>>(emptyList())
-        private set
-    var index by mutableStateOf(-1)
+    /** What plays after this song, in the order it will play (also with shuffle on). */
+    var upNext by mutableStateOf<List<QueuedTrack>>(emptyList())
         private set
     var error by mutableStateOf<String?>(null)
     /** What's actually playing, e.g. "Opus · 160 kbps · 48 kHz" or "FLAC · 44.1 kHz". */
@@ -53,11 +58,9 @@ class PlayerConnection(context: Context) {
     var repeatMode by mutableStateOf(Player.REPEAT_MODE_OFF)
         private set
 
-    val upNext: List<Track> get() = if (index + 1 < queue.size) queue.subList(index + 1, queue.size) else emptyList()
     val progress: Float get() = if (duration > 0) (position / duration).toFloat().coerceIn(0f, 1f) else 0f
 
     init {
-        val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
         scope.launch {
             val c = MediaController.Builder(context, token).buildAsync().await()
             controller = c
@@ -89,9 +92,8 @@ class PlayerConnection(context: Context) {
     }
 
     private fun syncAll(p: Player) {
-        val items = (0 until p.mediaItemCount).mapNotNull { p.getMediaItemAt(it).toTrack() }
-        queue = items
-        index = p.currentMediaItemIndex
+        upNext = p.currentTimeline.upcoming(p.currentMediaItemIndex, p.shuffleModeEnabled)
+            .mapNotNull { i -> p.getMediaItemAt(i).toTrack()?.let { QueuedTrack(i, it) } }
         val now = p.currentMediaItem?.toTrack()
         if (now?.key != current?.key) error = null
         current = now
@@ -151,7 +153,7 @@ class PlayerConnection(context: Context) {
     fun playNext(track: Track) {
         val c = controller ?: return
         if (c.mediaItemCount == 0) return play(listOf(track))
-        c.addMediaItem(c.currentMediaItemIndex + 1, track.toMediaItem())
+        c.sendCustomCommand(PlaybackService.PLAY_NEXT, track.toMediaItem().toBundle())
     }
 
     fun addToQueue(track: Track) {
@@ -160,9 +162,12 @@ class PlayerConnection(context: Context) {
         c.addMediaItem(track.toMediaItem())
     }
 
-    fun removeAt(i: Int) {
-        controller?.let { if (i in 0 until it.mediaItemCount && i != it.currentMediaItemIndex) it.removeMediaItem(i) }
+    fun remove(q: QueuedTrack) {
+        controller?.let { if (it.has(q) && q.at != it.currentMediaItemIndex) it.removeMediaItem(q.at) }
     }
+
+    /** False when the queue changed since [q] was shown. */
+    private fun Player.has(q: QueuedTrack) = q.at in 0 until mediaItemCount && getMediaItemAt(q.at).toTrack()?.key == q.track.key
 
     fun toggleShuffle() {
         controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled }
@@ -178,8 +183,8 @@ class PlayerConnection(context: Context) {
         }
     }
 
-    fun jumpTo(i: Int) {
-        controller?.run { seekTo(i, 0L); play() }
+    fun jumpTo(q: QueuedTrack) {
+        controller?.run { if (has(q)) { seekTo(q.at, 0L); play() } }
     }
 
     fun toggle() {

@@ -37,6 +37,13 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
+      - name: Prepare Rust for Android
+        run: |
+          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" > /dev/null
+      - name: Test the Rust core
+        run: cargo test --locked --workspace --manifest-path core/Cargo.toml
+
       - name: Prepare the release key
         if: env.PUBLISH == 'true'
         env:
@@ -57,6 +64,12 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk Sigil.apk
           ls -la Sigil.apk
 
+      - name: Why tests crashed
+        if: failure()
+        run: |
+          ls app/build/test-results/testReleaseUnitTest || true
+          for f in app/hs_err_pid*.log; do [ -f "$f" ] && head -n 120 "$f"; done; true
+
       - uses: actions/upload-artifact@v4
         with:
           name: apk
@@ -66,6 +79,8 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      PUBLISH: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

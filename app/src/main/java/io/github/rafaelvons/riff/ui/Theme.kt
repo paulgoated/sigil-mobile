@@ -56,7 +56,7 @@ fun rememberCoverColors(url: String?): CoverColors {
     var target by remember { mutableStateOf(Color(0xFFB9A4FF)) }
     var light by remember { mutableStateOf(0.2f) }
     LaunchedEffect(url) {
-        if (url.isNullOrEmpty()) return@LaunchedEffect
+        if (url.isNullOrEmpty()) { light = 0.2f; return@LaunchedEffect }
         val request = ImageRequest.Builder(context).data(url).size(128).allowHardware(false).build()
         val result = SingletonImageLoader.get(context).execute(request)
         if (result is SuccessResult) {

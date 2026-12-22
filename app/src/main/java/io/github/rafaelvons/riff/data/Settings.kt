@@ -21,6 +21,9 @@ class Settings(context: Context) {
         private set
     var autoplay by mutableStateOf(prefs.getBoolean("autoplay", true))
         private set
+    /** Bars and panels of glass, where the phone can draw it. */
+    var glass by mutableStateOf(prefs.getBoolean("glass", true))
+        private set
     var useServer by mutableStateOf(prefs.getBoolean("useServer", false))
         private set
 
@@ -158,6 +161,11 @@ class Settings(context: Context) {
     fun updateAutoplay(on: Boolean) {
         autoplay = on
         prefs.edit().putBoolean("autoplay", on).apply()
+    }
+
+    fun updateGlass(on: Boolean) {
+        glass = on
+        prefs.edit().putBoolean("glass", on).apply()
     }
 
     /** Accepts "1.2.3.4:8787", "http://…" or "https://…". */

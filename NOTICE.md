@@ -33,3 +33,8 @@ https://github.com/TeamNewPipe/NewPipeExtractor, GNU GPL 3.0. See LICENSE.
 ## Instrument Serif
 
 SIL Open Font License 1.1. See app/OFL.txt.
+
+## Rust libraries
+
+`core/` uses open-source crates under the MIT, Apache 2.0, Zlib, Unlicense and Unicode licenses.
+They are listed in core/Cargo.lock, with their sources on https://crates.io.

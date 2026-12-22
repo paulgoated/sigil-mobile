@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Pause
@@ -65,6 +64,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import coil3.compose.AsyncImage
 import io.github.rafaelvons.riff.SigilApp
 import io.github.rafaelvons.riff.data.LyricLine
@@ -152,60 +163,85 @@ fun LyricsList(
     val synced = lines.any { it.time != null }
     val active = if (!synced) -1 else lines.indexOfLast { (it.time ?: Double.MAX_VALUE) <= position + 0.15 }
     val listState = rememberLazyListState()
-    LaunchedEffect(active) {
-        if (active >= 0) listState.animateScrollToItem((active - if (big) 1 else 2).coerceAtLeast(0))
+    val density = LocalDensity.current
+    // Someone who scrolls the lyrics is reading them, so they stay put until a while after that.
+    var browsing by remember(lines) { mutableStateOf(false) }
+    var following by remember { mutableIntStateOf(0) } // our own scrolling; one may start before the last has ended
+    LaunchedEffect(lines) {
+        snapshotFlow { (listState.isScrollInProgress && following == 0) to player.isPlaying }.collectLatest { (byHand, playing) ->
+            if (byHand) browsing = true
+            else if (browsing && playing) { delay(BROWSE_MS); browsing = false }
+        }
+    }
+    LaunchedEffect(active, browsing) {
+        if (active < 0 || browsing) return@LaunchedEffect
+        // Lines before the current one, as far as there's room: in landscape it would end up below the edge.
+        val height = snapshotFlow { listState.layoutInfo.viewportSize.height }.first { it > 0 }
+        val before = if (height < with(density) { (if (big) 560.dp else 400.dp).toPx() }) 0 else if (big) 1 else 2
+        following++
+        try { listState.animateScrollToItem((active - before).coerceAtLeast(0)) } finally { following-- }
     }
     val size: TextUnit = if (big) 40.sp else if (synced) 30.sp else 24.sp
-    val dim = SigilColors.bone.copy(alpha = 0.38f)
-    LazyColumn(
-        state = listState,
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(vertical = if (big) 160.dp else 80.dp),
-        horizontalAlignment = if (center) Alignment.CenterHorizontally else Alignment.Start,
-    ) {
-        itemsIndexed(lines) { i, line ->
-            val isActive = i == active
-            val text: AnnotatedString = if (isActive && app.settings.karaokeWords && line.time != null) {
-                val next = lines.getOrNull(i + 1)?.time ?: (line.time + 6.0)
-                val sung = min(next - line.time, max(1.2, line.text.length * 0.075 + 0.6))
-                karaoke(line.text, ((position - line.time) / sung).toFloat().coerceIn(0f, 1f), SigilColors.bone, dim)
-            } else AnnotatedString(line.text)
-            val color = when {
-                !synced -> SigilColors.bone.copy(alpha = 0.85f)
-                isActive -> SigilColors.bone
-                i < active -> SigilColors.bone.copy(alpha = 0.28f)
-                else -> dim
-            }
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(rounded(12.dp))
-                    .clickable(enabled = line.time != null) { line.time?.let(player::seekTo) }
-                    .padding(vertical = if (big) 12.dp else 9.dp),
-                horizontalAlignment = if (center) Alignment.CenterHorizontally else Alignment.Start,
-            ) {
-                Text(
-                    text,
-                    fontFamily = Serif,
-                    fontSize = size,
-                    lineHeight = size * 1.14f,
-                    color = color,
-                    textAlign = if (center) TextAlign.Center else TextAlign.Start,
-                )
-                val tr = translation?.getOrNull(i)
-                if (!tr.isNullOrBlank() && tr != line.text && line.text != "♪") {
+    val dim = SigilColors.bone.copy(alpha = 0.64f)
+    Box(modifier.fillMaxSize()) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(vertical = if (big) 160.dp else 80.dp),
+            horizontalAlignment = if (center) Alignment.CenterHorizontally else Alignment.Start,
+        ) {
+            itemsIndexed(lines) { i, line ->
+                val isActive = i == active
+                val text: AnnotatedString = if (isActive && app.settings.karaokeWords && line.time != null) {
+                    val next = lines.getOrNull(i + 1)?.time ?: (line.time + 6.0)
+                    val sung = min(next - line.time, max(1.2, line.text.length * 0.075 + 0.6))
+                    karaoke(line.text, ((position - line.time) / sung).toFloat().coerceIn(0f, 1f), SigilColors.bone, dim)
+                } else AnnotatedString(line.text)
+                val color = when {
+                    !synced -> SigilColors.bone.copy(alpha = 0.85f)
+                    isActive -> SigilColors.bone
+                    i < active -> SigilColors.bone.copy(alpha = 0.52f)
+                    else -> dim
+                }
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(rounded(12.dp))
+                        .clickable(enabled = line.time != null, onClickLabel = "Play from here") { line.time?.let(player::seekTo); browsing = false }
+                        .padding(vertical = if (big) 12.dp else 9.dp),
+                    horizontalAlignment = if (center) Alignment.CenterHorizontally else Alignment.Start,
+                ) {
                     Text(
-                        tr,
-                        fontSize = if (big) 18.sp else 15.sp,
-                        color = if (isActive) accent.copy(alpha = 0.9f) else SigilColors.fog.copy(alpha = 0.7f),
+                        text,
+                        fontFamily = Serif,
+                        fontSize = size,
+                        lineHeight = size * 1.14f,
+                        color = color,
                         textAlign = if (center) TextAlign.Center else TextAlign.Start,
-                        modifier = Modifier.padding(top = 2.dp),
                     )
+                    val tr = translation?.getOrNull(i)
+                    if (!tr.isNullOrBlank() && tr != line.text && line.text != "♪") {
+                        Text(
+                            tr,
+                            fontSize = if (big) 18.sp else 15.sp,
+                            color = if (isActive) accent.copy(alpha = 0.9f) else SigilColors.fog,
+                            textAlign = if (center) TextAlign.Center else TextAlign.Start,
+                            modifier = Modifier.padding(top = 2.dp),
+                        )
+                    }
                 }
             }
         }
+        if (browsing && active >= 0) Button(
+            onClick = { browsing = false },
+            colors = ButtonDefaults.buttonColors(containerColor = SigilColors.bone, contentColor = SigilColors.base),
+            modifier = Modifier.align(Alignment.BottomCenter).then(if (big) Modifier.navigationBarsPadding() else Modifier).padding(bottom = 8.dp),
+        ) { Text("Back to current line") }
     }
 }
+
+/** How long lyrics stay where someone scrolled them while the song plays. */
+private const val BROWSE_MS = 5000L
 
 /** Colors words that have been sung; the word being sung fades in. */
 private fun karaoke(text: String, progress: Float, on: Color, off: Color): AnnotatedString = buildAnnotatedString {
@@ -240,12 +276,12 @@ fun FullscreenLyrics(track: Track, player: PlayerConnection, translation: Boolea
         onDispose { view.keepScreenOn = false }
     }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
+        Box(Modifier.fillMaxSize().background(SigilColors.base)) {
             AsyncImage(
                 model = track.artwork, contentDescription = null, contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize().blur(90.dp), alpha = 0.45f,
             )
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
+            Box(Modifier.fillMaxSize().background(SigilColors.base.copy(alpha = if (LocalLook.current.dark) 0.55f else 0.8f)))
             val lines = lyrics.lines
             when {
                 lines != null -> LyricsList(lines, player, tr, Modifier.padding(horizontal = 28.dp), big = true, center = true)
@@ -253,7 +289,7 @@ fun FullscreenLyrics(track: Track, player: PlayerConnection, translation: Boolea
                 else -> CircularProgressIndicator(Modifier.align(Alignment.Center), color = LocalAccent.current)
             }
             Row(
-                Modifier.fillMaxWidth().statusBarsPadding().padding(8.dp),
+                Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))).padding(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "Close", tint = SigilColors.bone) }
@@ -262,7 +298,7 @@ fun FullscreenLyrics(track: Track, player: PlayerConnection, translation: Boolea
                     Text(track.artist, color = SigilColors.fog, fontSize = 13.sp, maxLines = 1)
                 }
                 IconButton(onClick = { player.toggle() }) {
-                    Icon(if (player.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play/pause", tint = SigilColors.bone)
+                    Icon(if (player.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (player.isPlaying) "Pause" else "Play", tint = SigilColors.bone)
                 }
             }
         }
@@ -309,7 +345,7 @@ fun LyricsEditor(track: Track, player: PlayerConnection, current: List<LyricLine
                         Ui.lyricsVersion++
                         Ui.say("Back to LRCLIB lyrics")
                         onClose()
-                    }) { Text("Reset", color = Color(0xFFFF8A80)) }
+                    }) { Text("Reset", color = SigilColors.danger) }
                     Spacer(Modifier.weight(1f))
                     TextButton(onClick = { syncing = true }, enabled = text.isNotBlank()) { Text("Tap to sync", color = accent) }
                     Button(
@@ -367,7 +403,7 @@ private fun TapSync(lines: List<String>, player: PlayerConnection, onCancel: () 
                         fontSize = if (i == next) 26.sp else 20.sp,
                         color = when {
                             i == next -> SigilColors.bone
-                            i < next -> SigilColors.bone.copy(alpha = 0.4f)
+                            i < next -> SigilColors.bone.copy(alpha = 0.5f)
                             else -> SigilColors.bone.copy(alpha = 0.6f)
                         },
                     )
@@ -381,7 +417,7 @@ private fun TapSync(lines: List<String>, player: PlayerConnection, onCancel: () 
                 if (!player.isPlaying) player.toggle()
             }) { Icon(Icons.Rounded.Replay, "Start over", tint = SigilColors.fog) }
             IconButton(onClick = { player.toggle() }) {
-                Icon(if (player.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play/pause", tint = SigilColors.bone)
+                Icon(if (player.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (player.isPlaying) "Pause" else "Play", tint = SigilColors.bone)
             }
             IconButton(enabled = times.isNotEmpty(), onClick = {
                 times.removeAt(times.lastIndex)
@@ -409,11 +445,11 @@ private fun TapSync(lines: List<String>, player: PlayerConnection, onCancel: () 
             contentAlignment = Alignment.Center,
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.TouchApp, null, tint = if (next < lines.size) SigilColors.base else SigilColors.fog, modifier = Modifier.size(28.dp))
+                Icon(Icons.Rounded.TouchApp, null, tint = if (next < lines.size) SigilColors.onAccent else SigilColors.fog, modifier = Modifier.size(28.dp))
                 Spacer(Modifier.width(10.dp))
                 Text(
                     if (next < lines.size) "Tap · line ${next + 1} of ${lines.size}" else "All lines timed — Save",
-                    color = if (next < lines.size) SigilColors.base else SigilColors.fog,
+                    color = if (next < lines.size) SigilColors.onAccent else SigilColors.fog,
                     fontWeight = FontWeight.SemiBold, fontSize = 17.sp,
                 )
             }

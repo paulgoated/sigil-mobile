@@ -1,29 +1,35 @@
 package io.github.rafaelvons.riff.data
 
 import android.content.Context
+import android.util.Log
+import io.github.rafaelvons.riff.data.Core.json
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
 import java.io.File
-import java.util.UUID
 
-/** Favorites, history, playlists and the cached My Wave, stored as JSON in the app's files folder. */
+/**
+ * Favorites, history, playlists and the cached My Wave, stored as JSON in the app's files folder.
+ * core/src/library.rs keeps and saves them; the flows here are copies for the screens.
+ */
 class Library(context: Context) {
+    /** The parts a call changed. */
     @Serializable
-    private data class Store(
-        val favorites: List<Track> = emptyList(),
-        val history: List<Track> = emptyList(),
-        val playlists: List<Playlist> = emptyList(),
-        val wave: List<Track> = emptyList(),
+    private data class Changed(
+        val favorites: List<Track>? = null,
+        val history: List<Track>? = null,
+        val playlists: List<Playlist>? = null,
+        val wave: List<Track>? = null,
+        /** One playlist that is new or different. */
+        val playlist: Playlist? = null,
+        val unsaved: String? = null,
     )
 
-    private val file = File(context.filesDir, "library.json")
+    private val library = Core.libraryOpen(File(context.filesDir, "library.json").path)
     private val _favorites = MutableStateFlow<List<Track>>(emptyList())
     private val _history = MutableStateFlow<List<Track>>(emptyList())
     private val _playlists = MutableStateFlow<List<Playlist>>(emptyList())
@@ -33,114 +39,60 @@ class Library(context: Context) {
     val playlists: StateFlow<List<Playlist>> = _playlists.asStateFlow()
     val wave: StateFlow<List<Track>> = _wave.asStateFlow()
 
-    init {
-        runCatching { CloudClient.json.decodeFromString<Store>(file.readText()) }.getOrNull()?.let {
-            _favorites.value = it.favorites
-            _history.value = it.history
-            _playlists.value = it.playlists
-            _wave.value = it.wave
-        } ?: loadLeniently()
-    }
+    init { change("all") }
 
-    /** Reads song by song, skipping any this version doesn't know (e.g. written by another build). */
-    private fun loadLeniently() {
-        val root = runCatching { CloudClient.json.parseToJsonElement(file.readText()).jsonObject }.getOrNull() ?: return
-        fun tracks(e: JsonElement?): List<Track> = (e as? JsonArray).orEmpty()
-            .mapNotNull { runCatching { CloudClient.json.decodeFromJsonElement(Track.serializer(), it) }.getOrNull() }
-            .filter { it.source != Source.LOCAL || it.id.all(Char::isDigit) }
-        _favorites.value = tracks(root["favorites"])
-        _history.value = tracks(root["history"])
-        _wave.value = tracks(root["wave"])
-        _playlists.value = (root["playlists"] as? JsonArray).orEmpty().mapNotNull { p ->
-            val o = p as? JsonObject ?: return@mapNotNull null
-            val id = (o["id"] as? JsonPrimitive)?.content ?: return@mapNotNull null
-            Playlist(id, (o["name"] as? JsonPrimitive)?.content ?: "Playlist", tracks(o["tracks"]),
-                (o["created"] as? JsonPrimitive)?.content?.toLongOrNull() ?: System.currentTimeMillis())
+    @Synchronized
+    private fun change(name: String, vararg args: Pair<String, JsonElement>): Changed {
+        val c = CloudClient.json.decodeFromJsonElement<Changed>(Core.askLibrary(library, name, JsonObject(args.toMap())))
+        c.favorites?.let { _favorites.value = it }
+        c.history?.let { _history.value = it }
+        c.playlists?.let { _playlists.value = it }
+        c.wave?.let { _wave.value = it }
+        c.playlist?.let { p ->
+            val old = _playlists.value
+            _playlists.value = if (old.any { it.id == p.id }) old.map { if (it.id == p.id) p else it } else listOf(p) + old
         }
+        c.unsaved?.let { Log.e("Sigil", "Couldn't save the library: $it") }
+        return c
     }
 
     // ── favorites & history ──
 
-    fun isFavorite(track: Track) = _favorites.value.any { it.key == track.key }
+    fun toggleFavorite(track: Track) { change("toggleFavorite", "track" to json(track)) }
 
-    @Synchronized
-    fun toggleFavorite(track: Track) {
-        _favorites.value = if (isFavorite(track)) _favorites.value.filterNot { it.key == track.key }
-        else listOf(track) + _favorites.value
-        save()
-    }
+    fun recordPlay(track: Track) { change("recordPlay", "track" to json(track)) }
 
-    @Synchronized
-    fun recordPlay(track: Track) {
-        _history.value = (listOf(track) + _history.value.filterNot { it.key == track.key }).take(200)
-        save()
-    }
-
-    @Synchronized
-    fun clearHistory() {
-        _history.value = emptyList()
-        save()
-    }
+    fun clearHistory() { change("clearHistory") }
 
     // ── playlists ──
 
     fun playlist(id: String): Playlist? = _playlists.value.firstOrNull { it.id == id }
 
-    @Synchronized
-    fun createPlaylist(name: String, tracks: List<Track> = emptyList()): Playlist {
-        val p = Playlist(UUID.randomUUID().toString(), name.trim().ifEmpty { "New playlist" }, tracks.distinctBy { it.key })
-        _playlists.value = listOf(p) + _playlists.value
-        save()
-        return p
-    }
+    fun createPlaylist(name: String, tracks: List<Track> = emptyList()): Playlist =
+        change("createPlaylist", "name" to json(name), "tracks" to json(tracks)).playlist!!
 
-    @Synchronized
-    fun renamePlaylist(id: String, name: String) = updatePlaylist(id) { it.copy(name = name.trim().ifEmpty { it.name }) }
+    fun renamePlaylist(id: String, name: String) { change("renamePlaylist", "id" to json(id), "name" to json(name)) }
 
     @Synchronized
     fun deletePlaylist(id: String) {
+        change("deletePlaylist", "id" to json(id))
         _playlists.value = _playlists.value.filterNot { it.id == id }
-        save()
     }
 
     /** Adds unless the song is already in the playlist. Returns false if it was. */
     @Synchronized
     fun addToPlaylist(id: String, track: Track): Boolean {
-        val p = playlist(id) ?: return false
-        if (p.tracks.any { it.key == track.key }) return false
-        updatePlaylist(id) { it.copy(tracks = it.tracks + track) }
-        return true
+        val before = playlist(id)?.tracks?.size ?: return false
+        return change("addToPlaylist", "id" to json(id), "track" to json(track)).playlist!!.tracks.size > before
     }
 
-    @Synchronized
-    fun removeFromPlaylist(id: String, index: Int) = updatePlaylist(id) {
-        it.copy(tracks = it.tracks.filterIndexed { i, _ -> i != index })
-    }
+    fun removeFromPlaylist(id: String, index: Int) { change("removeFromPlaylist", "id" to json(id), "index" to json(index)) }
 
-    @Synchronized
-    fun moveInPlaylist(id: String, from: Int, to: Int) = updatePlaylist(id) {
-        if (from !in it.tracks.indices || to !in it.tracks.indices) it
-        else it.copy(tracks = it.tracks.toMutableList().apply { add(to, removeAt(from)) })
-    }
-
-    private fun updatePlaylist(id: String, change: (Playlist) -> Playlist) {
-        _playlists.value = _playlists.value.map { if (it.id == id) change(it) else it }
-        save()
+    fun moveInPlaylist(id: String, from: Int, to: Int) {
+        change("moveInPlaylist", "id" to json(id), "from" to json(from), "to" to json(to))
     }
 
     // ── My Wave cache ──
 
-    @Synchronized
-    fun setWave(tracks: List<Track>) {
-        _wave.value = tracks
-        save()
-    }
-
-    private fun save() {
-        val store = Store(_favorites.value, _history.value, _playlists.value, _wave.value)
-        val text = CloudClient.json.encodeToString(Store.serializer(), store)
-        val tmp = File(file.parentFile, "library.json.tmp")
-        tmp.writeText(text)
-        tmp.renameTo(file)
-    }
+    fun setWave(tracks: List<Track>) { change("setWave", "tracks" to json(tracks)) }
 }
