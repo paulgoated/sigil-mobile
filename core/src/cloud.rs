@@ -47,6 +47,11 @@ impl Cloud {
         serde_json::from_str(&r.body).map_err(|_| Error::new("The server's answer couldn't be read."))
     }
 
+    /// What the server says about itself. Doesn't check the token.
+    pub fn health(&self, http: &dyn Http) -> Result<Value> {
+        self.get(http, self.url(&["api", "health"], &[]))
+    }
+
     pub fn search(&self, http: &dyn Http, query: &str, source: Source) -> Result<Vec<Track>> {
         self.get(http, self.url(&["api", "search"], &[("q", query), ("source", source.wire()), ("limit", "25")]))
     }
@@ -62,7 +67,7 @@ impl Cloud {
     /// Asks the server to start caching a track so it starts instantly later.
     pub fn prefetch(&self, http: &dyn Http, track: &Track) {
         let mut request = Request::get(self.url(&["api", "prefetch", track.source.wire(), &track.id], &[]));
-        request.body = Some(Vec::new());
+        request.body = Some(String::new());
         let _ = http.send(&request);
     }
 

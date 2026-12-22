@@ -37,8 +37,12 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
+      - name: Prepare Rust for Android
+        run: |
+          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" > /dev/null
       - name: Test the Rust core
-        run: cargo test --locked --manifest-path core/Cargo.toml
+        run: cargo test --locked --workspace --manifest-path core/Cargo.toml
 
       - name: Prepare the release key
         if: env.PUBLISH == 'true'

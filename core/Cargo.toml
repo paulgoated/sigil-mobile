@@ -1,3 +1,11 @@
+[workspace]
+members = ["bridge"]
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+
 [package]
 name = "sigil-core"
 version = "0.1.0"

@@ -141,7 +141,7 @@ object Ui {
 
     private suspend fun matchAll(wanted: List<Importer.Wanted>): List<Track> {
         say("Finding ${minOf(wanted.size, Importer.MAX_SONGS)} songs on YT Music…")
-        return Importer.match(SigilApp.instance.device, wanted) { done, total ->
+        return Importer.match(SigilApp.instance.http, SigilApp.instance.device, wanted) { done, total ->
             if (done % 3 == 0 || done == total) scope.launch { say("Finding songs on YT Music… $done/$total") }
         }.also { if (it.isEmpty()) throw java.io.IOException("Couldn't find these songs on YT Music.") }
     }

@@ -2,6 +2,7 @@ package io.github.rafaelvons.riff.data
 
 import android.content.Context
 import io.github.rafaelvons.riff.SigilApp
+import io.github.rafaelvons.riff.data.Core.json
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -35,16 +36,15 @@ class Wave(@Suppress("unused") private val context: Context) {
         _error.value = null
         scope.launch {
             try {
-                val history = app.library.history.value.filter { it.supportsRadio }
-                val liked = app.library.favorites.value.filter { it.supportsRadio }.shuffled().take(2)
-                val seeds = (history.take(3) + liked).distinctBy { it.key }.take(4)
+                val history = app.library.history.value
+                val liked = app.library.favorites.value.shuffled()
+                val seeds = Core.ask<List<Track>>("wave.seeds", "history" to json(history), "liked" to json(liked))
                 val lists: List<List<Track>> = if (seeds.isEmpty()) {
                     listOf(backend.search("top hits", Source.YTM))
                 } else coroutineScope {
                     seeds.map { seed -> async { runCatching { backend.related(seed) }.getOrDefault(emptyList()) } }.awaitAll()
                 }
-                val recent = history.take(30).map { it.key }.toSet()
-                val merged = interleave(lists).filter { it.key !in recent }.distinctBy { it.key }.take(30)
+                val merged = Core.ask<List<Track>>("wave.mix", "lists" to json(lists), "history" to json(history))
                 if (merged.isNotEmpty()) app.library.setWave(merged)
                 else if (app.library.wave.value.isEmpty()) _error.value = "Couldn't load recommendations."
                 lastRefresh = System.currentTimeMillis()
@@ -54,12 +54,5 @@ class Wave(@Suppress("unused") private val context: Context) {
                 _loading.value = false
             }
         }
-    }
-
-    private fun interleave(lists: List<List<Track>>): List<Track> {
-        val out = mutableListOf<Track>()
-        val longest = lists.maxOfOrNull { it.size } ?: 0
-        for (i in 0 until longest) for (l in lists) l.getOrNull(i)?.let(out::add)
-        return out
     }
 }

@@ -23,7 +23,7 @@ pub fn translate(http: &dyn Http, lines: &[String], target: &str) -> Option<Vec<
         ))
         .header("User-Agent", USER_AGENT)
         .header("Content-Type", "application/x-www-form-urlencoded");
-        request.body = Some(form.into_bytes());
+        request.body = Some(form);
         let answer: Value = serde_json::from_str(&http.send(&request).ok()?.body).ok()?;
         let text = answer.get(0)?.as_array()?.iter()
             .map(|part| part.get(0)?.as_str())

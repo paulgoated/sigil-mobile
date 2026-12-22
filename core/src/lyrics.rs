@@ -1,14 +1,15 @@
 use crate::http::{Http, Request};
 use crate::models::Track;
 use crate::text::{lines, re};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
 use std::io;
 use std::path::PathBuf;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LyricLine {
     pub index: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub time: Option<f64>,
     pub text: String,
 }

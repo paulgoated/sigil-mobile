@@ -1,7 +1,7 @@
 use sigil_core::http::{Http, Request, Response};
 use sigil_core::importer::{self, Wanted};
 use sigil_core::library::Library;
-use sigil_core::models::{format_clock, Source, Track};
+use sigil_core::models::{Source, Track};
 use sigil_core::{cloud::Cloud, lyrics, translator, wave, Error, Result};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -217,7 +217,7 @@ fn translates_line_by_line() {
     let lines = ["one".to_string(), "two & three".to_string()];
     let http = Pages::new(&[(url, r#"[[["satu\n","one\n"],["dua ","two"]],null]"#)]);
     assert_eq!(translator::translate(&http, &lines, "id").unwrap(), ["satu", "dua"]);
-    assert_eq!(http.asked.lock().unwrap()[0].body.as_deref(), Some(&b"q=one%0Atwo+%26+three"[..]));
+    assert_eq!(http.asked.lock().unwrap()[0].body.as_deref(), Some("q=one%0Atwo+%26+three"));
     let http = Pages::new(&[(url, r#"[[["satu"]]]"#)]);
     assert_eq!(translator::translate(&http, &lines, "id"), None);
 }
@@ -241,10 +241,4 @@ fn builds_server_addresses() {
     for (address, base) in [("1.2.3.4:8787/", "http://1.2.3.4:8787"), ("https://x.id/sigil", "https://x.id/sigil")] {
         assert_eq!(Cloud::new(address, " t&k ").unwrap().audio_url(&song), format!("{base}/api/audio/ytm/a.m4a?token=t%26k"));
     }
-}
-
-#[test]
-fn formats_clocks() {
-    let got = [None, Some(f64::NAN), Some(-1.0), Some(65.9), Some(3661.0)].map(format_clock);
-    assert_eq!(got, ["--:--", "--:--", "--:--", "1:05", "1:01:01"]);
 }

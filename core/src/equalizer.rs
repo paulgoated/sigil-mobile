@@ -61,6 +61,14 @@ impl Equalizer {
         }
     }
 
+    /// For a stream in another format. The leveling carries on.
+    pub fn configure(&mut self, sample_rate: u32, channels: usize) {
+        assert!(sample_rate > 0 && channels > 0);
+        self.sample_rate = sample_rate.into();
+        self.state = vec![[[0.0; 2]; 10]; channels];
+        self.set(self.settings);
+    }
+
     /// Can be called while playing: the filters carry on without a click.
     pub fn set(&mut self, settings: Settings) {
         self.settings = settings;

@@ -1,11 +1,12 @@
 use crate::Result;
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Request {
     pub url: String,
     pub headers: Vec<(String, String)>,
     /// A POST with this body; None is a GET.
-    pub body: Option<Vec<u8>>,
+    pub body: Option<String>,
 }
 
 impl Request {
@@ -19,7 +20,7 @@ impl Request {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct Response {
     pub code: u16,
     /// Where the request ended up after redirects.

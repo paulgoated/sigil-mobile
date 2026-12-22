@@ -90,17 +90,3 @@ pub fn distinct(tracks: impl IntoIterator<Item = Track>) -> Vec<Track> {
 pub fn now_millis() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }
-
-pub fn format_clock(seconds: Option<f64>) -> String {
-    match seconds {
-        Some(s) if s >= 0.0 => {
-            let s = s as i64;
-            if s >= 3600 {
-                format!("{}:{:02}:{:02}", s / 3600, s % 3600 / 60, s % 60)
-            } else {
-                format!("{}:{:02}", s / 60, s % 60)
-            }
-        }
-        _ => "--:--".into(),
-    }
-}

@@ -12,10 +12,22 @@ val ciRun = (System.getenv("SIGIL_VERSION_CODE") ?: "1").toInt()
 val isTest = System.getenv("SIGIL_KEYSTORE") == null
 val ciVersionCode = 300 + ciRun
 
+// The Rust core: Android's name for each processor, Rust's name, and the NDK's name.
+val rustTargets = listOf(
+    Triple("arm64-v8a", "aarch64-linux-android", "aarch64-linux-android"),
+    Triple("armeabi-v7a", "armv7-linux-androideabi", "armv7a-linux-androideabi"),
+    Triple("x86_64", "x86_64-linux-android", "x86_64-linux-android"),
+    Triple("x86", "i686-linux-android", "i686-linux-android"),
+)
+val rustNdk = "27.2.12479018"
+val rustLibs = layout.buildDirectory.dir("rust")
+
 android {
     // The old id stays: Android only updates an app (and keeps its data) under the same id and key.
     namespace = "io.github.rafaelvons.riff"
     compileSdk = 35
+    ndkVersion = rustNdk
+    sourceSets["main"].jniLibs.srcDir(rustLibs)
 
     defaultConfig {
         applicationId = "io.github.rafaelvons.riff"
@@ -59,6 +71,41 @@ android {
     buildFeatures { compose = true; buildConfig = true }
     // Material's color utilities are marked library-internal; using them is intended here.
     lint { disable += "RestrictedApi"; checkReleaseBuilds = false }
+}
+
+fun Exec.cargo(vararg args: String) {
+    workingDir = rootProject.file("core")
+    commandLine("cargo", "build", "--locked", "--release", "-p", "sigil-bridge", *args)
+    // Cargo knows best what changed.
+    outputs.upToDateWhen { false }
+}
+
+// Needs once: rustup target add <the Rust names above>, and sdkmanager "ndk;<rustNdk>"
+val buildRust = tasks.register<Exec>("buildRust") {
+    cargo(*rustTargets.flatMap { listOf("--target", it.second) }.toTypedArray())
+    val host = if (System.getProperty("os.name").startsWith("Mac")) "darwin-x86_64" else "linux-x86_64"
+    val bin = androidComponents.sdkComponents.sdkDirectory.get().dir("ndk/$rustNdk/toolchains/llvm/prebuilt/$host/bin")
+    rustTargets.forEach { (_, rust, ndk) ->
+        val name = "CARGO_TARGET_" + rust.uppercase().replace('-', '_')
+        environment("${name}_LINKER", bin.file("${ndk}26-clang").asFile.path)
+        // Newer phones use 16 KB memory pages.
+        environment("${name}_RUSTFLAGS", "-Clink-arg=-Wl,-z,max-page-size=16384")
+    }
+    val built = rootProject.file("core/target")
+    val out = rustLibs.get().asFile
+    doLast {
+        rustTargets.forEach { (abi, rust, _) ->
+            built.resolve("$rust/release/libsigil.so").copyTo(out.resolve("$abi/libsigil.so"), overwrite = true)
+        }
+    }
+}
+tasks.configureEach { if (name.startsWith("merge") && name.endsWith("JniLibFolders")) dependsOn(buildRust) }
+
+// Unit tests run on the computer, so they need the core built for it.
+val buildRustForTests = tasks.register<Exec>("buildRustForTests") { cargo() }
+tasks.withType<Test>().configureEach {
+    dependsOn(buildRustForTests)
+    systemProperty("java.library.path", rootProject.file("core/target/release").path)
 }
 
 dependencies {
