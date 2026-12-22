@@ -1,5 +1,10 @@
 package io.github.rafaelvons.riff.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -71,7 +76,7 @@ object Ui {
         toast = message
         val id = ++toastId
         scope.launch {
-            delay(2800)
+            delay(maxOf(2800L, message.length * 55L)) // long messages stay long enough to read
             if (toastId == id) toast = null
         }
     }
@@ -97,12 +102,18 @@ object Ui {
         scope.launch {
             try {
                 val app = SigilApp.instance
-                val (name, tracks) = if (service == null) app.device.importPlaylist(link) else {
-                    val (title, wanted) = Importer.read(app.http, link)
+                if (service == null) {
+                    val (name, tracks) = app.device.importPlaylist(link)
+                    finishImport(name, tracks)
+                } else {
+                    val (name, wanted) = Importer.read(app.http, link)
                     if (wanted.isEmpty()) throw java.io.IOException("That playlist looks empty.")
-                    title to matchAll(wanted)
+                    val cut = service == "Spotify" && wanted.size == Importer.SPOTIFY_PAGE
+                    finishImport(
+                        name, matchAll(wanted), wanted.size,
+                        if (cut) "Spotify links only share the first 100 songs. For all of them, export the playlist as CSV and open it with “Paste a song list”." else null,
+                    )
                 }
-                finishImport(name, tracks)
             } catch (e: Exception) {
                 say(e.message ?: "Couldn't import that playlist.")
             } finally {
@@ -119,7 +130,7 @@ object Ui {
         importing = true
         scope.launch {
             try {
-                finishImport(name.ifBlank { "Imported list" }, matchAll(wanted))
+                finishImport(name.ifBlank { "Imported list" }, matchAll(wanted), wanted.size)
             } catch (e: Exception) {
                 say(e.message ?: "Couldn't import that list.")
             } finally {
@@ -129,15 +140,16 @@ object Ui {
     }
 
     private suspend fun matchAll(wanted: List<Importer.Wanted>): List<Track> {
-        say("Finding ${wanted.size} songs on YT Music…")
+        say("Finding ${minOf(wanted.size, Importer.MAX_SONGS)} songs on YT Music…")
         return Importer.match(SigilApp.instance.device, wanted) { done, total ->
             if (done % 3 == 0 || done == total) scope.launch { say("Finding songs on YT Music… $done/$total") }
         }.also { if (it.isEmpty()) throw java.io.IOException("Couldn't find these songs on YT Music.") }
     }
 
-    private fun finishImport(name: String, tracks: List<Track>) {
+    private fun finishImport(name: String, tracks: List<Track>, wanted: Int = tracks.size, note: String? = null) {
         val p = SigilApp.instance.library.createPlaylist(name, tracks)
-        say("Imported “$name” · ${tracks.size} songs")
+        val count = if (tracks.size < wanted) "${tracks.size} of $wanted songs" else "${tracks.size} songs"
+        say(note ?: "Imported “$name” · $count")
         openPlaylist = p.id
     }
 }
@@ -282,7 +294,7 @@ fun ToastPill(modifier: Modifier = Modifier) {
             text,
             color = Color(0xFFEEE9E3),
             fontSize = 13.sp,
-            maxLines = 2,
+            maxLines = 5,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
                 .padding(horizontal = 24.dp, vertical = 4.dp)
@@ -317,6 +329,19 @@ fun SongListDialog(onDismiss: () -> Unit, onImport: (name: String, text: String)
     val accent = LocalAccent.current
     var name by remember { mutableStateOf("") }
     var text by remember { mutableStateOf("") }
+    var file by remember { mutableStateOf<String?>(null) }
+    var fileNote by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            val read = withContext(Dispatchers.IO) { runCatching { readSongFile(context, uri) }.getOrNull() }
+            val songs = read?.let { Importer.parseList(it.second).size } ?: 0
+            file = read?.second?.takeIf { songs > 0 }
+            if (name.isBlank() && file != null) name = read!!.first.substringBeforeLast('.').replace('_', ' ')
+            fileNote = if (songs > 0) "$songs songs in ${read!!.first}" else "That file has no song list in it."
+        }
+    }
     val colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = accent, unfocusedBorderColor = SigilColors.line, cursorColor = accent, focusedLabelColor = accent)
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -324,19 +349,39 @@ fun SongListDialog(onDismiss: () -> Unit, onImport: (name: String, text: String)
         title = { Text("Paste a song list", fontFamily = Serif, fontSize = 28.sp, color = SigilColors.bone) },
         text = {
             Column {
-                Text("One song per line, like “Artist - Title”. Works with lists exported from any app.", color = SigilColors.fog, fontSize = 13.sp)
+                Text("One song per line, like “Artist - Title”. Or open a CSV or text file exported from Spotify or another app, up to ${Importer.MAX_SONGS} songs.", color = SigilColors.fog, fontSize = 13.sp)
+                TextButton(onClick = { pick.launch(arrayOf("*/*")) }) { Text("Open a file", color = accent) }
+                fileNote?.let { Text(it, color = SigilColors.bone, fontSize = 13.sp) }
                 OutlinedTextField(
                     value = name, onValueChange = { name = it }, singleLine = true, label = { Text("Playlist name") },
                     colors = colors, shape = rounded(14.dp), modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
                 )
-                OutlinedTextField(
+                if (file == null) OutlinedTextField(
                     value = text, onValueChange = { text = it }, label = { Text("Songs") },
                     colors = colors, shape = rounded(14.dp),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 280.dp).padding(top = 8.dp),
                 )
             }
         },
-        confirmButton = { TextButton(onClick = { onImport(name, text) }, enabled = text.isNotBlank()) { Text("Import", color = accent) } },
+        confirmButton = { TextButton(onClick = { onImport(name, file ?: text) }, enabled = file != null || text.isNotBlank()) { Text("Import", color = accent) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = SigilColors.fog) } },
     )
+}
+
+/** Name and text of a picked file. Song lists are small, so anything past 5 MB is refused. */
+private fun readSongFile(context: android.content.Context, uri: android.net.Uri): Pair<String, String> {
+    val name = context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+        ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "Imported list"
+    val max = 5 * 1024 * 1024
+    val out = java.io.ByteArrayOutputStream()
+    context.contentResolver.openInputStream(uri)!!.use { input ->
+        val buf = ByteArray(64 * 1024)
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            out.write(buf, 0, n)
+            if (out.size() > max) throw java.io.IOException("Too big")
+        }
+    }
+    return name to out.toString("UTF-8")
 }

@@ -29,6 +29,12 @@ import kotlin.math.abs
 object Importer {
     data class Wanted(val title: String, val artist: String, val seconds: Double? = null)
 
+    /** Each song costs a search, so very long lists stop here. */
+    const val MAX_SONGS = 2000
+
+    /** Spotify's public page lists only this many songs of a playlist. */
+    const val SPOTIFY_PAGE = 100
+
     private const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
     private val spotify = Regex("""open\.spotify\.com/(?:intl-[a-z-]+/)?(?:embed/)?(playlist|album|track)/([A-Za-z0-9]+)""")
     private val deezer = Regex("""deezer\.com/(?:[a-z]{2}(?:-[a-z]{2})?/)?(playlist|album|track)/(\d+)""")
@@ -56,8 +62,8 @@ object Importer {
         }
     }
 
-    /** "Artist - Title" (or anything searchable), one per line. */
-    fun parseList(text: String): List<Wanted> = text.lines()
+    /** A CSV playlist export, or "Artist - Title" (or anything searchable), one per line. */
+    fun parseList(text: String): List<Wanted> = parseCsv(text) ?: text.lines()
         .map { it.trim().removePrefix("-").removePrefix("•").trim() }
         .map { it.replace(Regex("""^\d+[.)]\s*"""), "") }
         .filter { it.length > 1 }
@@ -66,11 +72,51 @@ object Importer {
             if (parts.size == 2) Wanted(parts[1].trim(), parts[0].trim()) else Wanted(line, "")
         }
 
+    /** Reads CSV exports by their column names, or null when the text isn't one. */
+    private fun parseCsv(text: String): List<Wanted>? {
+        val rows = csvRows(text.removePrefix("\uFEFF"))
+        val head = rows.firstOrNull()?.map { it.trim().lowercase() } ?: return null
+        val title = head.indexOfFirst { it in setOf("track name", "title", "song", "song name", "name") }
+        val artist = head.indexOfFirst { it in setOf("artist name(s)", "artist name", "artist names", "artist", "artists") }
+        if (title < 0 || artist < 0) return null
+        val millis = head.indexOfFirst { it in setOf("track duration (ms)", "duration (ms)") }
+        return rows.drop(1).mapNotNull { r ->
+            val t = r.getOrNull(title)?.trim().orEmpty()
+            if (t.isEmpty()) null
+            else Wanted(t, r.getOrNull(artist).orEmpty().replace(';', ',').trim(), r.getOrNull(millis)?.toDoubleOrNull()?.div(1000))
+        }
+    }
+
+    /** Splits CSV text; quoted fields may hold commas, line breaks and doubled quotes. */
+    private fun csvRows(text: String): List<List<String>> {
+        val rows = mutableListOf<List<String>>()
+        var row = mutableListOf<String>()
+        val field = StringBuilder()
+        var quoted = false
+        var i = 0
+        fun endField() { row.add(field.toString()); field.clear() }
+        fun endRow() { endField(); if (row.any { it.isNotBlank() }) rows.add(row); row = mutableListOf() }
+        while (i < text.length) {
+            val c = text[i]
+            when {
+                quoted && c == '"' && text.getOrNull(i + 1) == '"' -> { field.append('"'); i++ }
+                c == '"' && (quoted || field.isEmpty()) -> quoted = !quoted
+                quoted -> field.append(c)
+                c == ',' -> endField()
+                c == '\n' -> endRow()
+                c != '\r' -> field.append(c)
+            }
+            i++
+        }
+        endRow()
+        return rows
+    }
+
     /** Finds each song on YT Music, a few at a time. Songs that can't be found are skipped. */
     suspend fun match(device: DeviceBackend, wanted: List<Wanted>, onProgress: (done: Int, total: Int) -> Unit): List<Track> = coroutineScope {
         val gate = Semaphore(4)
         val done = AtomicInteger()
-        val list = wanted.take(500)
+        val list = wanted.take(MAX_SONGS)
         list.map { w ->
             async(Dispatchers.IO) {
                 gate.withPermit {
@@ -151,7 +197,7 @@ object Importer {
         if (type == "track") return (info.str("title") ?: "Deezer") to listOf(deezerTrack(info)!!)
         val out = mutableListOf<Wanted>()
         var next: String? = "https://api.deezer.com/$type/$id/tracks?limit=200"
-        while (next != null && out.size < 500) {
+        while (next != null && out.size < MAX_SONGS) {
             val page = CloudClient.json.parseToJsonElement(get(http, next).second).jsonObject
             (page["data"] as? JsonArray).orEmpty().mapNotNullTo(out) { (it as? JsonObject)?.let(::deezerTrack) }
             next = page.str("next")

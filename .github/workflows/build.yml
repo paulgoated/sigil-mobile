@@ -53,7 +53,7 @@ jobs:
         env:
           SIGIL_KEYSTORE_PASSWORD: ${{ env.PUBLISH == 'true' && secrets.SIGIL_KEYSTORE_PASSWORD || '' }}
         run: |
-          gradle :app:assembleRelease --no-daemon --stacktrace
+          gradle :app:testReleaseUnitTest :app:assembleRelease --no-daemon --stacktrace
           cp app/build/outputs/apk/release/app-release.apk Sigil.apk
           ls -la Sigil.apk
 

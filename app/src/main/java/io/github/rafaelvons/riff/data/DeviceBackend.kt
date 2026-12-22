@@ -83,9 +83,9 @@ class DeviceBackend(http: OkHttpClient) : Backend {
 
     /**
      * Reads a public playlist (YouTube, YT Music or SoundCloud link) into a name and its songs.
-     * Stops at [limit] songs so huge mixes don't take forever.
+     * Stops at [limit] songs. YouTube mixes (list=RD…) never end, so they stop much sooner.
      */
-    suspend fun importPlaylist(link: String, limit: Int = 500): Pair<String, List<Track>> = withContext(Dispatchers.IO) {
+    suspend fun importPlaylist(link: String, limit: Int = if ("list=RD" in link) 500 else 5000): Pair<String, List<Track>> = withContext(Dispatchers.IO) {
         val isMusic = link.contains("music.youtube.com")
         val url = link.trim().replace("music.youtube.com", "www.youtube.com")
         val service = friendly { NewPipe.getServiceByUrl(url) }
