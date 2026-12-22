@@ -57,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import coil3.compose.AsyncImage
 import io.github.rafaelvons.riff.playback.PlayerConnection
 import io.github.rafaelvons.riff.ui.AddToPlaylistDialog
@@ -141,6 +142,8 @@ private fun SigilRoot(player: PlayerConnection) {
             Box(Modifier.fillMaxSize()) {
                 Backdrop(a, look, player.current?.artwork)
                 Scaffold(
+                    // Now Playing covers this, also for TalkBack.
+                    modifier = if (showNowPlaying && player.current != null) Modifier.clearAndSetSemantics {} else Modifier,
                     containerColor = Color.Transparent,
                     bottomBar = {
                         Column {

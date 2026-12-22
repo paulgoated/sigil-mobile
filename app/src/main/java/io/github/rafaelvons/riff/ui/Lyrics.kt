@@ -64,6 +64,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.flow.first
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import coil3.compose.AsyncImage
 import io.github.rafaelvons.riff.SigilApp
 import io.github.rafaelvons.riff.data.LyricLine
@@ -151,8 +161,13 @@ fun LyricsList(
     val synced = lines.any { it.time != null }
     val active = if (!synced) -1 else lines.indexOfLast { (it.time ?: Double.MAX_VALUE) <= position + 0.15 }
     val listState = rememberLazyListState()
+    val density = LocalDensity.current
     LaunchedEffect(active) {
-        if (active >= 0) listState.animateScrollToItem((active - if (big) 1 else 2).coerceAtLeast(0))
+        if (active < 0) return@LaunchedEffect
+        // Lines before the current one, as far as there's room: in landscape it would end up below the edge.
+        val height = snapshotFlow { listState.layoutInfo.viewportSize.height }.first { it > 0 }
+        val before = if (height < with(density) { (if (big) 560.dp else 400.dp).toPx() }) 0 else if (big) 1 else 2
+        listState.animateScrollToItem((active - before).coerceAtLeast(0))
     }
     val size: TextUnit = if (big) 40.sp else if (synced) 30.sp else 24.sp
     val dim = SigilColors.bone.copy(alpha = 0.58f)
@@ -252,7 +267,7 @@ fun FullscreenLyrics(track: Track, player: PlayerConnection, translation: Boolea
                 else -> CircularProgressIndicator(Modifier.align(Alignment.Center), color = LocalAccent.current)
             }
             Row(
-                Modifier.fillMaxWidth().statusBarsPadding().padding(8.dp),
+                Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))).padding(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "Close", tint = SigilColors.bone) }

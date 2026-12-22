@@ -69,6 +69,8 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true; buildConfig = true }
+    // Tests that lay out screens need the fonts.
+    testOptions { unitTests.isIncludeAndroidResources = true }
     // Material's color utilities are marked library-internal; using them is intended here.
     lint { disable += "RestrictedApi"; checkReleaseBuilds = false }
 }
@@ -105,6 +107,9 @@ tasks.configureEach { if (name.startsWith("merge") && name.endsWith("JniLibFolde
 val buildRustForTests = tasks.register<Exec>("buildRustForTests") { cargo() }
 tasks.withType<Test>().configureEach {
     dependsOn(buildRustForTests)
+    // A process per class: Java loads the Rust core once, and leftovers of one class can't hold up another.
+    forkEvery = 1
+    maxParallelForks = 2
     systemProperty("java.library.path", rootProject.file("core/target/release").path)
 }
 

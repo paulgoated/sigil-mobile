@@ -51,6 +51,7 @@ class PlayOrderTest {
     @After fun stop() {
         connection.release()
         service.destroy()
+        settle()
     }
 
     /** Skips through the whole queue and lists what comes by. */
