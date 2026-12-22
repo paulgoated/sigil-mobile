@@ -30,6 +30,7 @@ for _ in 1 2 3 4 5; do adb shell input swipe 500 1800 500 400 200; done
 sleep 2; shot 3-about
 tap "Check for updates"; sleep 5; shot 4-update
 adb logcat -d > shots/logcat.txt
-if grep -A25 "FATAL EXCEPTION" shots/logcat.txt; then echo "::error::The app crashed."; exit 1; fi
+# only our own crashes count, not those of other apps on the emulator
+if grep -A25 "Process: $PKG," shots/logcat.txt; then echo "::error::The app crashed."; exit 1; fi
 adb shell pidof $PKG > /dev/null || { echo "::error::The app is not running."; exit 1; }
 echo "The app is running."
