@@ -23,7 +23,9 @@ object Streams {
             .setReadTimeoutMs(120_000) // the cloud server fetches a track before answering
             .setAllowCrossProtocolRedirects(true)
             .setKeepPostFor302Redirects(true)
-        val chunked = DataSource.Factory { YoutubeChunkedDataSource(http.createDataSource()) }
+        val chunked = DataSource.Factory {
+            YoutubeChunkedDataSource(http.createDataSource()) { YoutubeStreams.renew(it, SigilApp.instance.device) }
+        }
         return ResolvingDataSource.Factory(DefaultDataSource.Factory(context, chunked)) { spec ->
             YoutubeStreams.resolve(spec, SigilApp.instance.device)
         }

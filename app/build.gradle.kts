@@ -87,5 +87,6 @@ dependencies {
     // On-phone search and stream extraction (YouTube, YT Music, SoundCloud)
     implementation("com.github.teamnewpipe:NewPipeExtractor:v0.27.1")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
 }

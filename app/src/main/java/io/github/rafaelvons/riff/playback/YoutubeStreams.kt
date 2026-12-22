@@ -28,7 +28,8 @@ object YoutubeStreams {
         val id = spec.uri.path?.trimStart('/') ?: throw IOException("Bad track address")
         val r = device.resolveBlocking(source, id)
         val headers = HashMap(spec.httpRequestHeaders)
-        val builder = spec.buildUpon().setUri(Uri.parse(r.url))
+        // The riff:// request travels along, so a refused address can be replaced (see renew).
+        val builder = spec.buildUpon().setUri(Uri.parse(r.url)).setCustomData(spec)
         if (r.youtube) {
             headers["User-Agent"] = if (YoutubeParsingHelper.isVisionOsStreamingUrl(r.url))
                 YoutubeParsingHelper.getVisionOsUserAgent(null) else NewPipeDownloader.USER_AGENT
@@ -45,14 +46,33 @@ object YoutubeStreams {
         }
         return builder.setHttpRequestHeaders(headers).build()
     }
+
+    /**
+     * The same song from a new YouTube session. Null when it now comes as another file (a changed
+     * quality setting, say), because that can't be continued from the middle.
+     */
+    fun renew(refused: DataSpec, device: DeviceBackend): DataSpec? {
+        val song = refused.customData as? DataSpec ?: return null
+        device.forget(song.uri.host.orEmpty(), song.uri.path.orEmpty().trimStart('/'))
+        return resolve(song, device).takeIf { fresh ->
+            listOf("itag", "clen", "lmt").all { fresh.uri.getQueryParameter(it) == refused.uri.getQueryParameter(it) }
+        }
+    }
 }
 
 /**
  * Reads googlevideo streams in 1 MB range requests, each tagged with an increasing `rn`
  * number like YouTube's own players. Big single requests get throttled or cut off.
  * Everything else passes straight through.
+ *
+ * About one YouTube session in five serves only the first megabyte and answers 403 to the rest.
+ * An address that expired, or was made on another network, is refused the same way. [renew] then
+ * returns the same file from a new session, and reading goes on where it stopped.
  */
-class YoutubeChunkedDataSource(private val upstream: HttpDataSource) : DataSource {
+class YoutubeChunkedDataSource(
+    private val upstream: HttpDataSource,
+    private val renew: (DataSpec) -> DataSpec?,
+) : DataSource {
     private val unset = C.LENGTH_UNSET.toLong()
     private val chunkSize = 1L shl 20
 
@@ -65,6 +85,7 @@ class YoutubeChunkedDataSource(private val upstream: HttpDataSource) : DataSourc
     private var upstreamOpen = false
     private var requestNumber = 0
     private var readThisChunk = 0L
+    private var renewals = 0
 
     override fun addTransferListener(transferListener: TransferListener) = upstream.addTransferListener(transferListener)
 
@@ -93,8 +114,12 @@ class YoutubeChunkedDataSource(private val upstream: HttpDataSource) : DataSourc
             upstream.open(s.buildUpon().setUri(uri).setPosition(position).setLength(want).build())
         } catch (e: HttpDataSource.InvalidResponseCodeException) {
             if (e.responseCode == 416) { leftInChunk = 0; lastChunk = true; return }
-            throw e
+            if (e.responseCode != 403 || renewals == MAX_RENEWALS) throw e
+            renewals++
+            spec = renew(s) ?: throw e
+            return openChunk()
         }
+        renewals = 0
         upstreamOpen = true
         readThisChunk = 0
         leftInChunk = if (got == unset) want else got
@@ -141,5 +166,10 @@ class YoutubeChunkedDataSource(private val upstream: HttpDataSource) : DataSourc
             upstreamOpen = false
             upstream.close()
         }
+    }
+
+    private companion object {
+        /** New sessions tried in a row before giving up. */
+        const val MAX_RENEWALS = 8
     }
 }
