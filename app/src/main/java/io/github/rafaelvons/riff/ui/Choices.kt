@@ -1,7 +1,6 @@
 package io.github.rafaelvons.riff.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,7 +22,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -35,22 +33,17 @@ fun ChoiceChip(label: String, selected: Boolean, modifier: Modifier = Modifier, 
 
 @Composable
 private fun Choice(label: String, selected: Boolean, background: Color, modifier: Modifier, onClick: () -> Unit) {
+    val look = LocalLook.current
     Box(
         modifier
             .clip(pill())
-            .background(if (selected) LocalAccent.current else background)
+            .background(if (!selected) background else if (look.highlight) look.accent else look.bone.copy(alpha = 0.22f))
             .selectable(selected, role = Role.RadioButton, onClick = onClick)
             .heightIn(min = 40.dp)
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            label,
-            color = if (selected) SigilColors.onAccent else SigilColors.fog,
-            fontSize = 14.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 1,
-        )
+        Text(label, color = if (!selected) look.fog else if (look.highlight) look.onAccent else look.bone, fontSize = 14.sp, maxLines = 1)
     }
 }
 
@@ -61,7 +54,6 @@ fun <T> PillSwitch(options: List<T>, selected: T, label: (T) -> String, modifier
         modifier
             .clip(pill())
             .background(SigilColors.raise)
-            .border(0.5.dp, SigilColors.line, pill())
             .padding(4.dp)
             .selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -73,6 +65,7 @@ fun <T> PillSwitch(options: List<T>, selected: T, label: (T) -> String, modifier
 /** A setting that is on or off. The whole row can be tapped and is read out as one switch. */
 @Composable
 fun SwitchRow(title: String, body: String?, checked: Boolean, modifier: Modifier = Modifier, onChange: (Boolean) -> Unit) {
+    val look = LocalLook.current
     Row(
         modifier.toggleable(checked, role = Role.Switch, onValueChange = onChange).heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -84,7 +77,9 @@ fun SwitchRow(title: String, body: String?, checked: Boolean, modifier: Modifier
         Switch(
             checked = checked,
             onCheckedChange = null,
-            colors = SwitchDefaults.colors(checkedTrackColor = LocalAccent.current, checkedThumbColor = SigilColors.onAccent),
+            colors = SwitchDefaults.colors(
+                checkedTrackColor = if (look.highlight) look.accent else look.bone, checkedThumbColor = if (look.highlight) look.onAccent else look.base,
+            ),
             modifier = Modifier.padding(start = 12.dp),
         )
     }

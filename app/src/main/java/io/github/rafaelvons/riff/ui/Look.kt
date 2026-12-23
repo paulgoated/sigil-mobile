@@ -5,16 +5,17 @@ package io.github.rafaelvons.riff.ui
 import android.annotation.SuppressLint
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.Dp
 import androidx.core.graphics.ColorUtils
 import com.google.android.material.color.utilities.DynamicScheme
@@ -26,14 +27,16 @@ import com.google.android.material.color.utilities.SchemeMonochrome
 import com.google.android.material.color.utilities.SchemeNeutral
 import com.google.android.material.color.utilities.SchemeTonalSpot
 import com.google.android.material.color.utilities.SchemeVibrant
-import io.github.rafaelvons.riff.R
 import io.github.rafaelvons.riff.data.Appearance
 
 /** Everything the screens need to draw the current look. */
 data class Look(
     val dark: Boolean,
     val base: Color,
+    /** Cards. */
     val raise: Color,
+    /** What glass is tinted with, and the color of bars that aren't glass. */
+    val pane: Color,
     val line: Color,
     val bone: Color,
     val fog: Color,
@@ -67,13 +70,12 @@ object SigilColors {
     val onAccent: Color @Composable @ReadOnlyComposable get() = LocalLook.current.onAccent
 }
 
-private val instrumentSerif = FontFamily(
-    Font(R.font.instrument_serif, style = FontStyle.Normal),
-    Font(R.font.instrument_serif_italic, style = FontStyle.Italic),
-)
-
-/** Title font: Instrument Serif (shared with the desktop Afterglow theme), or the regular font. */
-val Serif: FontFamily @Composable @ReadOnlyComposable get() = if (LocalLook.current.serif) instrumentSerif else FontFamily.Default
+/** Puts a look to use, with Sigil's text styles. */
+@Composable
+fun SigilTheme(look: Look, scheme: ColorScheme, content: @Composable () -> Unit) =
+    CompositionLocalProvider(LocalLook provides look, LocalAccent provides look.accent) {
+        MaterialTheme(colorScheme = scheme, typography = SigilType, content = content)
+    }
 
 /** A corner radius scaled by the Corners setting. */
 @Composable
@@ -106,11 +108,12 @@ fun buildLook(a: Appearance, dark: Boolean, cover: Color, system: Color?): Pair<
     val scheme: ColorScheme
     if (a.palette == "classic") {
         val base = if (black) Color.Black else if (dark) Color(0xFF111015) else Color(0xFFF5F2ED)
-        val bone = if (dark) Color(0xFFEEE9E3) else Color(0xFF18161C)
-        val fog = if (dark) Color(0xFFA19CA8) else Color(0xFF6E6874)
+        val bone = if (black) Color(0xFFF6F4F8) else if (dark) Color(0xFFEEE9E3) else Color(0xFF18161C)
+        val fog = if (black) Color(0xFFA09DA6) else if (dark) Color(0xFFA19CA8) else Color(0xFF6E6874)
         look = Look(
             dark = dark, base = base,
-            raise = if (dark) Color(0x12FFFFFF) else Color(0x0D000000),
+            raise = if (black) Color(0x1AE6DCFF) else if (dark) Color(0x12FFFFFF) else Color(0x0D000000),
+            pane = if (black) Color(0xFF26242A) else base,
             line = if (dark) Color(0x16FFFFFF) else Color(0x17000000),
             bone = readable(bone, base, a.textOpacity), fog = readable(fog, base, a.textOpacity),
             accent = accent, onAccent = onColor(accent), warn = if (dark) Color(0xFFFFB066) else Color(0xFF9A4B00),
@@ -136,6 +139,7 @@ fun buildLook(a: Appearance, dark: Boolean, cover: Color, system: Color?): Pair<
         look = Look(
             dark = dark, base = base,
             raise = c(m.surfaceContainerHigh()).copy(alpha = 0.75f),
+            pane = if (black) c(m.surfaceContainerHigh()) else base,
             line = c(m.outlineVariant()).copy(alpha = 0.55f),
             bone = readable(c(m.onSurface()), base, a.textOpacity), fog = readable(c(m.onSurfaceVariant()), base, a.textOpacity),
             accent = primary, onAccent = c(m.onPrimary()), warn = if (dark) Color(0xFFFFB066) else Color(0xFF9A4B00),
@@ -188,4 +192,32 @@ private fun readable(text: Color, background: Color, opacity: Float): Color {
     var a = opacity
     while (a < 1f && contrast(text.copy(alpha = a), background) < 4.5) a += 0.02f
     return text.copy(alpha = a.coerceAtMost(1f))
+}
+
+/** This color, darker or lighter until it's as bright as [target] (0 to 1). */
+internal fun Color.at(target: Float): Color {
+    val darker = luminance() > target
+    val end = if (darker) 0f else 1f
+    fun mixed(t: Float) = Color(red + (end - red) * t, green + (end - green) * t, blue + (end - blue) * t)
+    var short = 0f
+    var enough = 1f
+    repeat(10) {
+        val t = (short + enough) / 2
+        if (if (darker) mixed(t).luminance() <= target else mixed(t).luminance() >= target) enough = t else short = t
+    }
+    return mixed(enough)
+}
+
+/** The blurred cover behind Now Playing never gets brighter than this, or darker in light looks: see [soften]. */
+internal fun softLimit(dark: Boolean) = if (dark) 0.075f else 0.42f
+
+/** This look on the blurred cover, with text and accent that can be read wherever they are on it. */
+internal fun Look.onCover(): Look {
+    val worst = Color.Gray.at(softLimit(dark))
+    val text = bone.copy(alpha = 1f)
+    val tint = (0..20).map { lerp(accent, text, it / 20f) }.firstOrNull { contrast(it, worst) >= 4.5 } ?: text
+    return copy(
+        bone = text, fog = readable(text, worst, 0.78f), raise = text.copy(alpha = 0.13f), line = text.copy(alpha = 0.16f),
+        accent = tint, onAccent = onColor(tint),
+    )
 }

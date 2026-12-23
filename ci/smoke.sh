@@ -4,15 +4,18 @@ set -u
 NS=io.github.rafaelvons.riff
 mkdir -p shots
 shot() { adb exec-out screencap -p > "shots/$1.png"; }
-# Taps the element whose text or description is exactly $1.
+# Taps the first element whose text or description is exactly $1, or the last with $2, such as the bars at the bottom.
 tap() {
   adb shell uiautomator dump /sdcard/ui.xml > /dev/null; adb pull -q /sdcard/ui.xml shots/ui.xml
-  read -r x y < <(python3 - "$1" <<'PY'
+  # A slow emulator's own launcher may ask for patience.
+  if [ "$1" != Wait ] && grep -q "isn't responding" shots/ui.xml; then tap Wait; tap "$@"; return; fi
+  read -r x y < <(python3 - "$1" "${2:-}" <<'PY'
 import re, sys
-for n in re.findall(r'<node [^>]*>', open('shots/ui.xml', encoding='utf-8').read()):
-    if f'text="{sys.argv[1]}"' in n or f'content-desc="{sys.argv[1]}"' in n:
-        a, b, c, d = map(int, re.findall(r'\d+', re.search(r'bounds="([^"]+)"', n)[1]))
-        print((a + c) // 2, (b + d) // 2); break
+found = [n for n in re.findall(r'<node [^>]*>', open('shots/ui.xml', encoding='utf-8').read())
+         if f'text="{sys.argv[1]}"' in n or f'content-desc="{sys.argv[1]}"' in n]
+if found:
+    a, b, c, d = map(int, re.findall(r'\d+', re.search(r'bounds="([^"]+)"', found[-1 if sys.argv[2] else 0])[1]))
+    print((a + c) // 2, (b + d) // 2)
 PY
 )
   if [ -z "${x:-}" ]; then echo "::warning::Not on screen: $1"; return 1; fi
@@ -41,8 +44,7 @@ if [ "${PUBLISH:-}" = true ]; then
   adb install -r Sigil.apk || { echo "::error::It doesn't install over the last release."; exit 1; }
   adb logcat -c
   adb shell am start -W -n $PKG/$NS.MainActivity; sleep 8
-  tap Library; adb shell input swipe 900 480 100 480 300; sleep 1
-  tap History; shot 0-updated
+  tap Library; tap History; shot 0-updated
   if ! tap "Tone 1" || grep -q "No history yet" shots/ui.xml; then echo "::error::The history of the last release is gone."; exit 1; fi
   adb shell am force-stop $PKG
   echo "Updated from the last release, and its history is there."
@@ -54,22 +56,22 @@ echo "Installed: $PKG"
 [ "${PUBLISH:-}" = true ] || adb logcat -c
 adb shell am start -W -n $PKG/$NS.MainActivity
 sleep 8; shot 1-home
-tap Settings; shot 2-settings
+tap Sigil last; shot 2-sigil
+tap "All settings"; shot 2-settings
 for _ in 1 2 3 4 5; do adb shell input swipe 500 1800 500 400 200; done
 sleep 2; shot 3-about
-tap "Check for updates"; sleep 5; shot 4-update
+tap "Check again" || tap "Check for updates"; sleep 5; shot 4-update
 # Play a song from the phone: glass bars over a list, and Now Playing.
 songs
 adb shell am force-stop $PKG
 adb shell am start -W -n $PKG/$NS.MainActivity; sleep 5
-tap Library
-adb shell input swipe 900 480 100 480 300; sleep 1
-tap "On this phone"
+tap Library; tap "On this phone"
 tap "Tone 1"; sleep 2; shot 5-list
 adb shell input swipe 500 1500 500 1100 300; sleep 2; shot 6-list-scrolled
 tap Home; tap Library; shot 7-list-again
-tap "Open Now Playing" || tap "Tone 1"; shot 8-playing
+tap "Tone 1" last; shot 8-playing
 tap Queue; shot 9-queue
+tap Lyrics; shot 9-lyrics
 adb logcat -d > shots/logcat.txt
 # only our own crashes count, not those of other apps on the emulator
 if grep -A25 "Process: $PKG," shots/logcat.txt; then echo "::error::The app crashed."; exit 1; fi

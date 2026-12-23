@@ -30,7 +30,7 @@ SOFTWARE.
 
 https://github.com/TeamNewPipe/NewPipeExtractor, GNU GPL 3.0. See LICENSE.
 
-## Instrument Serif
+## Inter and Instrument Serif
 
 SIL Open Font License 1.1. See app/OFL.txt.
 

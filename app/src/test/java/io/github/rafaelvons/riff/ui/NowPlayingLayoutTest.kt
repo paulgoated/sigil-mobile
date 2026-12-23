@@ -18,7 +18,6 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -91,7 +90,7 @@ class NowPlayingLayoutTest {
         assertEquals(TITLE, player.current?.title)
     }
 
-    /** Not a check, but pictures of glass on a dark and a light cover. */
+    /** Not a check, but pictures of the player on a dark and a light cover. */
     private fun onCover(name: String, dark: Boolean) {
         val picture = Bitmap.createBitmap(544, 544, Bitmap.Config.ARGB_8888)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -107,14 +106,18 @@ class NowPlayingLayoutTest {
         show(name, dark = dark)
         repeat(20) { settle(); compose.waitForIdle() }
         save(name)
-        compose.onNodeWithText("Queue").performClick()
+        compose.onNodeWithContentDescription("Queue").performClick()
         compose.waitForIdle()
         save("$name-queue")
-        for (t in TABS) assertTrue(compose.onNodeWithText(t).bounds().width > 20.dp)
+        compose.onNodeWithText("Up next").assertExists()
+        // The lyrics go in turn with the queue, and once more on them is back to the cover.
+        compose.onNodeWithContentDescription("Queue").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Close").assertExists()
     }
 
-    @Test @Config(qualifiers = "w360dp-h740dp-xhdpi") fun darkCover() = onCover("cover-dark", dark = true)
-    @Test @Config(qualifiers = "w360dp-h740dp-xhdpi") fun lightCover() = onCover("cover-light", dark = false)
+    @Test @Config(qualifiers = "w390dp-h820dp-xhdpi") fun darkCover() = onCover("cover-dark", dark = true)
+    @Test @Config(qualifiers = "w390dp-h820dp-xhdpi") fun lightCover() = onCover("cover-light", dark = false)
     @Test @Config(qualifiers = "w740dp-h340dp-land-xhdpi") fun landscapeCover() = onCover("cover-land", dark = true)
 
     private fun settle() = repeat(20) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(5) }
@@ -126,13 +129,12 @@ class NowPlayingLayoutTest {
     }
 
     private fun show(name: String, font: Float = 1f, ui: Float = 1f, dark: Boolean = true) {
-        val (look, _) = buildLook(Appearance(), dark, Color(0xFFB9A3FF), null)
+        val (look, scheme) = buildLook(Appearance(), dark, Color(0xFFB9A3FF), null)
         compose.setContent {
             val d = LocalDensity.current
-            CompositionLocalProvider(
-                LocalLook provides look, LocalAccent provides look.accent, LocalDensity provides Density(d.density * ui, font),
-                LocalMinimumInteractiveComponentSize provides 48.dp / ui,
-            ) { NowPlayingScreen(player) {} }
+            CompositionLocalProvider(LocalDensity provides Density(d.density * ui, font), LocalMinimumInteractiveComponentSize provides 48.dp / ui) {
+                SigilTheme(look, scheme) { NowPlayingScreen(player) {} }
+            }
         }
         save(name)
     }
@@ -159,7 +161,7 @@ class NowPlayingLayoutTest {
 
     private fun checkAllVisible(cover: Boolean, ui: Float = 1f) {
         val root = compose.onRoot().bounds()
-        val parts = CONTROLS.associateWith(::named) + TABS.associateWith { compose.onNodeWithText(it).bounds() } + ("title" to compose.onNodeWithText(TITLE).bounds()) +
+        val parts = (CONTROLS + "Close").associateWith(::named) + ("title" to compose.onNodeWithText(TITLE).bounds()) +
             (if (cover) mapOf("cover" to compose.onNodeWithTag("cover").bounds()) else emptyMap())
         for ((name, r) in parts) {
             assertTrue("$name $r is outside $root", r.left >= 0.dp && r.top >= 0.dp && r.right <= root.right && r.bottom <= root.bottom)
@@ -171,37 +173,55 @@ class NowPlayingLayoutTest {
         parts["cover"]?.let { assertEquals("cover isn't square: $it", it.width.value, it.height.value, 1f) }
     }
 
-    private fun checkLyrics(name: String, minHeight: Int) {
+    private fun openLyrics(name: String) {
         compose.mainClock.autoAdvance = false // lyrics follow the song on every frame, so they're never idle
-        compose.onNodeWithText("Lyrics").performClick()
+        compose.onNodeWithContentDescription("Lyrics").performClick()
         compose.mainClock.advanceTimeBy(2000)
         save("$name-lyrics")
-        val controls = CONTROLS.map(::named) + TABS.map { compose.onNodeWithText(it).bounds() }
+    }
+
+    /** Lyrics are at least [minHeight] high, and nothing covers them or is covered. */
+    private fun checkLyrics(others: List<DpRect>, minHeight: Int) {
         val root = compose.onRoot().bounds()
         val pane = compose.onNodeWithTag("lyrics").bounds()
-        val chip = compose.onNodeWithText("Translate").bounds()
-        for (r in controls) {
-            assertTrue("$r is outside $root", r.bottom <= root.bottom && r.right <= root.right)
-            assertTrue("lyrics $pane cover $r", !pane.overlaps(r) && !chip.overlaps(r))
+        for ((i, r) in others.withIndex()) {
+            assertTrue("$r is outside $root", r.left >= 0.dp && r.top >= 0.dp && r.bottom <= root.bottom && r.right <= root.right)
+            assertTrue("lyrics $pane cover $r", !pane.overlaps(r))
+            for (o in others.drop(i + 1)) assertTrue("$r covers $o", !r.overlaps(o))
         }
-        val line = compose.onNodeWithText(CURRENT).bounds()
+        val line = compose.onNodeWithText(CURRENT, useUnmergedTree = true).bounds()
         assertTrue("current line $line is outside $pane", line.top >= pane.top && line.bottom <= pane.bottom && line.height > 20.dp)
         assertTrue("lyrics only get ${pane.height}", pane.height >= minHeight.dp)
     }
 
-    @Test @Config(qualifiers = "w411dp-h891dp-xhdpi") fun tall() { show("tall"); checkAllVisible(cover = false); checkLyrics("tall", 300) }
+    /** The list of all lines, with the controls below or beside it. */
+    private fun checkList(name: String, minHeight: Int) {
+        openLyrics(name)
+        checkLyrics((CONTROLS + "Back to the cover").map(::named) + compose.onNodeWithText("Edit").bounds(), minHeight)
+    }
+
+    /** One line at a time, in big words. */
+    private fun checkPoster(name: String, minHeight: Int) {
+        openLyrics(name)
+        val buttons = listOf("Back to the cover", "Full screen", "Add to favorites", "Previous", "Next").map(::named)
+        checkLyrics(buttons + listOf("Translate", "Edit", TITLE, "Ruang Tunggu").map { compose.onNodeWithText(it).bounds() }, minHeight)
+    }
+
+    @Test @Config(qualifiers = "w411dp-h891dp-xhdpi") fun tall() { show("tall"); checkAllVisible(cover = false); checkPoster("tall", 260) }
 
     // Minus the system bars, about what 360 x 640 leaves.
-    @Test @Config(qualifiers = "w360dp-h560dp-xhdpi") fun short() { show("short"); checkAllVisible(cover = false); checkLyrics("short", 150) }
+    @Test @Config(qualifiers = "w360dp-h560dp-xhdpi") fun short() { show("short"); checkAllVisible(cover = false); checkPoster("short", 200) }
 
-    @Test @Config(qualifiers = "w360dp-h560dp-xhdpi") fun shortWithLargeText() { show("short-text", font = 1.5f); checkAllVisible(cover = false) }
+    @Test @Config(qualifiers = "w360dp-h560dp-xhdpi") fun shortWithLargeText() { show("short-text", font = 1.5f); checkAllVisible(cover = false); checkPoster("short-text", 150) }
+
+    @Test @Config(qualifiers = "w360dp-h480dp-xhdpi") fun splitScreen() { show("split"); checkAllVisible(cover = false); checkList("split", 180) }
 
     @Test @Config(qualifiers = "w740dp-h312dp-land-xhdpi") fun landscape() {
         show("landscape")
         checkAllVisible(cover = true)
         val cover = compose.onNodeWithTag("cover").bounds()
         assertTrue("the cover is beside the controls", cover.right <= named("Shuffle").left)
-        checkLyrics("landscape", 200)
+        checkList("landscape", 200)
     }
 
     @Test @Config(qualifiers = "w740dp-h312dp-land-xhdpi") fun landscapeWithLargeText() { show("landscape-text", font = 1.5f); checkAllVisible(cover = true) }
@@ -210,13 +230,11 @@ class NowPlayingLayoutTest {
 
     @Test @Config(qualifiers = "w740dp-h360dp-land-xhdpi") fun landscapeWithSmallInterface() { show("landscape-ui", ui = 0.8f); checkAllVisible(cover = true, ui = 0.8f) }
 
-    @Test @Config(qualifiers = "w1280dp-h752dp-land-xhdpi") fun tablet() { show("tablet"); checkAllVisible(cover = true); checkLyrics("tablet", 400) }
+    @Test @Config(qualifiers = "w1280dp-h752dp-land-xhdpi") fun tablet() { show("tablet"); checkAllVisible(cover = true); checkList("tablet", 400) }
 
-    @Test @Config(qualifiers = "w411dp-h891dp-xhdpi") fun lyricsStayWhereTheyAreScrolled() {
+    @Test @Config(qualifiers = "w840dp-h480dp-land-xhdpi") fun lyricsStayWhereTheyAreScrolled() {
         show("browse")
-        compose.mainClock.autoAdvance = false
-        compose.onNodeWithText("Lyrics").performClick()
-        compose.mainClock.advanceTimeBy(2000)
+        openLyrics("browse")
         fun back() = compose.onAllNodesWithText("Back to current line") // a collection remembers what it found first
         fun shown(line: String) = compose.onAllNodesWithText(line).fetchSemanticsNodes().any { it.boundsInRoot.height > 0 }
         fun drag() {
@@ -232,7 +250,7 @@ class NowPlayingLayoutTest {
         player.seekTo(68.0)
         compose.mainClock.advanceTimeBy(10_000)
         assertTrue("another line moved the lyrics", shown(top))
-        save("browse-lyrics")
+        save("browse-scrolled")
         back().assertCountEquals(1)[0].performClick()
         compose.mainClock.advanceTimeBy(2000)
         back().assertCountEquals(0)
@@ -260,16 +278,15 @@ class NowPlayingLayoutTest {
 
     @Test @Config(qualifiers = "w411dp-h200dp-xhdpi") fun tinyWindowScrolls() {
         show("tiny")
-        assertEquals(0, compose.onAllNodesWithTag("cover").fetchSemanticsNodes().size)
-        compose.onNodeWithText("Queue").performScrollTo()
-        assertTrue(compose.onNodeWithText("Queue").bounds().bottom <= 200.5.dp)
+        compose.onNodeWithTag("cover").assertDoesNotExist() // the title is there
+        compose.onNodeWithContentDescription("Queue").performScrollTo()
+        assertTrue(named("Queue").bottom <= 200.5.dp)
     }
 
     private companion object {
         const val TITLE = "Lampu Teras yang Masih Menyala Sampai Kau Pulang"
         const val CURRENT = "lampu teras masih menyala"
         val TRANSPORT = listOf("Shuffle", "Previous", "Next", "Repeat")
-        val TABS = listOf("Cover", "Lyrics", "Queue")
-        val CONTROLS = TRANSPORT + listOf("Close", "Audio", "Position in the song", "More", "Add to favorites")
+        val CONTROLS = TRANSPORT + listOf("Lyrics", "Queue", "Audio", "Position in the song", "More", "Add to favorites")
     }
 }

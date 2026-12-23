@@ -9,6 +9,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -109,11 +111,30 @@ class AccessibilityTest {
             check("good", l.good, l.base, 4.5)
             check("danger", l.danger, l.base, 4.5)
             check("onAccent", l.onAccent, l.accent, 4.5)
-check("sung lyrics", l.bone.copy(alpha = 0.52f).compositeOver(l.base), l.base, 3.0)
             // Glass, on the worst there could be behind it.
             val worst = if (dark) Color.White else Color.Black
-            check("text on glass", l.bone.copy(alpha = 1f), l.base.copy(alpha = glassTint(l)).compositeOver(worst), 4.5)
+            check("text on glass", l.bone.copy(alpha = 1f), l.pane.copy(alpha = glassTint(l)).compositeOver(worst), 4.5)
+            // Now Playing, wherever its blurred cover is as bright (or dark) as it can get.
+            val c = l.onCover()
+            val soft = Color.Gray.at(softLimit(dark))
+            check("text on a cover", c.fog, soft, 4.5)
+            check("accent on a cover", c.accent, soft, 4.5)
+            check("sung lyrics", c.bone.copy(alpha = 0.56f), soft, 3.0)
+            check("text on a panel over a cover", c.bone, c.raise.compositeOver(soft), 4.5)
         }
         assertTrue(problems.size.toString() + "\n" + problems.take(12).joinToString("\n"), problems.isEmpty())
+    }
+
+    /** No cover makes its blurred picture brighter than text can take, or darker in light looks. */
+    @Test fun blurredCoversStayCalm() {
+        val size = 24
+        val colors = listOf(Color.White, Color.Black, Color.Yellow, Color.Cyan, Color.Magenta, Color.Red, Color.Blue, Color(0xFFFFCF4A))
+        for (dark in listOf(true, false)) for (a in colors) for (b in colors) {
+            val squares = IntArray(size * size) { i -> (if ((i % size / 8 + i / size / 8) % 2 == 0) a else b).toArgb() }
+            for (radius in listOf(0, 3)) for (c in soften(squares, size, radius, dark).distinct()) {
+                val light = Color(c).luminance()
+                assertTrue("$a and $b: $light", if (dark) light <= softLimit(true) + 0.004f else light >= softLimit(false) - 0.004f)
+            }
+        }
     }
 }

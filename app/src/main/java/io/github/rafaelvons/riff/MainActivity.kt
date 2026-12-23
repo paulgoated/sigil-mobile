@@ -1,94 +1,86 @@
 package io.github.rafaelvons.riff
 
-import io.github.rafaelvons.riff.ui.rememberGlassBackdrop
-import io.github.rafaelvons.riff.ui.behindGlass
-import io.github.rafaelvons.riff.ui.LocalBottomInset
-import io.github.rafaelvons.riff.ui.LocalGlass
-import io.github.rafaelvons.riff.ui.GlassTabs
-import io.github.rafaelvons.riff.ui.GlassTab
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.calculateEndPadding
-import androidx.compose.foundation.layout.calculateStartPadding
-import android.os.Bundle
-import androidx.compose.material3.LocalMinimumInteractiveComponentSize
-import java.io.File
-import io.github.rafaelvons.riff.ui.rememberCoverColors
-import io.github.rafaelvons.riff.ui.buildLook
-import io.github.rafaelvons.riff.ui.Look
-import io.github.rafaelvons.riff.ui.LocalLook
-import io.github.rafaelvons.riff.ui.AppearanceScreen
-import io.github.rafaelvons.riff.data.Appearance
-import androidx.core.view.WindowCompat
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.draw.blur
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.SideEffect
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.MaterialTheme
+import android.app.Activity
 import android.os.Build
+import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.background
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import coil3.compose.AsyncImage
+import io.github.rafaelvons.riff.data.Appearance
 import io.github.rafaelvons.riff.playback.PlayerConnection
 import io.github.rafaelvons.riff.ui.AddToPlaylistDialog
 import io.github.rafaelvons.riff.ui.AmbientGlow
+import io.github.rafaelvons.riff.ui.AppearanceScreen
+import io.github.rafaelvons.riff.ui.BottomBars
 import io.github.rafaelvons.riff.ui.DownloadMessages
-import io.github.rafaelvons.riff.ui.PlaylistScreen
-import io.github.rafaelvons.riff.ui.ToastPill
-import io.github.rafaelvons.riff.ui.Ui
 import io.github.rafaelvons.riff.ui.HomeScreen
 import io.github.rafaelvons.riff.ui.LibraryScreen
-import io.github.rafaelvons.riff.ui.LocalAccent
-import io.github.rafaelvons.riff.ui.MiniPlayer
+import io.github.rafaelvons.riff.ui.LocalBottomInset
+import io.github.rafaelvons.riff.ui.LocalGlass
+import io.github.rafaelvons.riff.ui.Look
 import io.github.rafaelvons.riff.ui.NowPlayingScreen
-import io.github.rafaelvons.riff.ui.SigilColors
+import io.github.rafaelvons.riff.ui.PlaylistScreen
 import io.github.rafaelvons.riff.ui.SearchScreen
 import io.github.rafaelvons.riff.ui.SettingsScreen
+import io.github.rafaelvons.riff.ui.Shelf
+import io.github.rafaelvons.riff.ui.ShelfScreen
+import io.github.rafaelvons.riff.ui.SigilScreen
+import io.github.rafaelvons.riff.ui.SigilTheme
+import io.github.rafaelvons.riff.ui.Tab
+import io.github.rafaelvons.riff.ui.ToastPill
+import io.github.rafaelvons.riff.ui.Ui
+import io.github.rafaelvons.riff.ui.behindGlass
+import io.github.rafaelvons.riff.ui.buildLook
+import io.github.rafaelvons.riff.ui.rememberCoverColors
+import io.github.rafaelvons.riff.ui.rememberGlassBackdrop
+import java.io.File
 
 class MainActivity : ComponentActivity() {
     private lateinit var player: PlayerConnection
@@ -115,10 +107,12 @@ private fun SigilRoot(player: PlayerConnection) {
     val settings = app.settings
     val a = settings.appearance
     val context = LocalContext.current
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
+    var shelf by rememberSaveable { mutableStateOf<Shelf?>(null) }
     var showNowPlaying by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(!settings.ready) }
     var showAppearance by rememberSaveable { mutableStateOf(false) }
+    val nowPlaying = showNowPlaying && player.current != null
     val cover = rememberCoverColors(player.current?.artwork)
     val isDark = when (a.mode) {
         "light" -> false
@@ -130,117 +124,93 @@ private fun SigilRoot(player: PlayerConnection) {
         s.primary
     } else null
     val (look, scheme) = remember(a, isDark, cover.accent, system) { buildLook(a, isDark, cover.accent, system) }
-    // Now Playing sits on the cover, so that decides whether it's light or dark.
-    val coverIsDark = cover.luminance < 0.55f
-    val (coverLook, coverScheme) = remember(a, cover.accent, system, isDark, coverIsDark) {
-        if (isDark == coverIsDark) look to scheme else buildLook(a, coverIsDark, cover.accent, system)
-    }
-    val accent = look.accent
 
     // status bar icons follow light / dark
     val view = LocalView.current
-    val darkBehindBars = if (showNowPlaying && player.current != null) coverIsDark else isDark
     SideEffect {
-        val window = (view.context as? android.app.Activity)?.window ?: return@SideEffect
-        WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !darkBehindBars
-        WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = !darkBehindBars
+        val window = (view.context as? Activity)?.window ?: return@SideEffect
+        WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !isDark
+        WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = !isDark
     }
 
-    BackHandler(enabled = showNowPlaying) { showNowPlaying = false }
-    BackHandler(enabled = !showNowPlaying && Ui.openPlaylist != null) { Ui.openPlaylist = null }
+    // What's open: a playlist (by its id), a shelf of the library, or a tab.
+    val page: Any = Ui.openPlaylist ?: shelf.takeIf { tab == Tab.LIBRARY } ?: tab
+    val keep = rememberSaveableStateHolder()
+    fun closePage() {
+        if (page is String) Ui.openPlaylist = null else shelf = null
+        keep.removeState(page) // it opens at its top again
+    }
+    BackHandler(enabled = page !is Tab) { closePage() }
+    BackHandler(enabled = nowPlaying) { showNowPlaying = false }
 
     val density = LocalDensity.current
     // "Interface size" makes things smaller, but never harder to tap.
     val touch = 48.dp / a.uiScale.coerceAtMost(1f)
     val scaled = Density(density.density * a.uiScale, density.fontScale * a.fontScale)
 
-    CompositionLocalProvider(LocalLook provides look, LocalAccent provides accent, LocalDensity provides scaled, LocalMinimumInteractiveComponentSize provides touch) {
-        MaterialTheme(colorScheme = scheme) {
+    CompositionLocalProvider(LocalDensity provides scaled, LocalMinimumInteractiveComponentSize provides touch) {
+        SigilTheme(look, scheme) {
             DownloadMessages()
             val glass = rememberGlassBackdrop(settings.glass && !a.performance)
-            val keep = rememberSaveableStateHolder()
+            val sides = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
             Box(Modifier.fillMaxSize()) {
                 Scaffold(
-                    // Now Playing covers this, also for TalkBack.
-                    modifier = if (showNowPlaying && player.current != null) Modifier.clearAndSetSemantics {} else Modifier,
+                    // What covers this does so for TalkBack too.
+                    modifier = if (nowPlaying || showSettings || showAppearance) Modifier.clearAndSetSemantics {} else Modifier,
                     containerColor = Color.Transparent,
+                    snackbarHost = { if (!nowPlaying) ToastPill() },
                     bottomBar = {
-                        val tabs = listOf(GlassTab("Home", Icons.Rounded.Home), GlassTab("Search", Icons.Rounded.Search), GlassTab("Library", Icons.Rounded.LibraryMusic))
                         CompositionLocalProvider(LocalGlass provides glass) {
-                            Column {
-                                ToastPill()
-                                MiniPlayer(player) { showNowPlaying = true }
-                                if (glass != null) GlassTabs(
-                                    tabs, if (Ui.openPlaylist == null) tab else -1,
-                                    Modifier.navigationBarsPadding().padding(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 8.dp),
-                                ) { tab = it; Ui.openPlaylist = null }
-                                else NavigationBar(containerColor = look.base.copy(alpha = look.panel)) {
-                                    tabs.forEachIndexed { i, (label, icon) ->
-                                        NavigationBarItem(
-                                            selected = tab == i && Ui.openPlaylist == null,
-                                            onClick = { tab = i; Ui.openPlaylist = null },
-                                            icon = { Icon(icon!!, label) },
-                                            label = { Text(label) },
-                                            colors = NavigationBarItemDefaults.colors(
-                                                selectedIconColor = look.onAccent,
-                                                selectedTextColor = SigilColors.bone,
-                                                indicatorColor = accent,
-                                                unselectedIconColor = SigilColors.fog,
-                                                unselectedTextColor = SigilColors.fog,
-                                            ),
-                                        )
-                                    }
+                            BottomBars(
+                                player, tab,
+                                Modifier.windowInsetsPadding(sides).navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                                onOpen = { showNowPlaying = true },
+                            ) { chosen ->
+                                when {
+                                    chosen != tab -> { Ui.openPlaylist = null; tab = chosen }
+                                    page !is Tab -> closePage()
+                                    else -> Ui.backToTop.tryEmit(Unit)
                                 }
                             }
                         }
                     },
                 ) { padding ->
-                    // With glass, everything goes on below the bars.
+                    // Everything goes on below the bars.
                     val below = padding.calculateBottomPadding()
                     Box(Modifier.fillMaxSize().behindGlass(glass)) {
                         Backdrop(a, look, player.current?.artwork)
-                        val sides = LocalLayoutDirection.current
-                        CompositionLocalProvider(LocalBottomInset provides if (glass != null) below else 0.dp) {
-                            Box(
-                                Modifier.padding(
-                                    padding.calculateStartPadding(sides), 0.dp, padding.calculateEndPadding(sides), // the screens leave room for the status bar themselves
-                                    if (glass != null) 0.dp else below,
-                                )
-                            ) {
-                                // Keeps filters and scroll positions of the tabs you're not on.
-                                keep.SaveableStateProvider(tab) {
-                                    when (tab) {
-                                        0 -> HomeScreen(player, openAppearance = { showAppearance = true }) { showSettings = true }
-                                        1 -> SearchScreen(player)
-                                        else -> LibraryScreen(player)
+                        CompositionLocalProvider(LocalBottomInset provides below) {
+                            Crossfade(page, Modifier.windowInsetsPadding(sides), tween(180), label = "page") { shown ->
+                                // Keeps scroll positions, and what was typed, of the pages you're not on.
+                                keep.SaveableStateProvider(shown) {
+                                    when (shown) {
+                                        is String -> PlaylistScreen(shown, player, onBack = ::closePage)
+                                        is Shelf -> ShelfScreen(shown, player, onBack = ::closePage)
+                                        Tab.HOME -> HomeScreen(
+                                            player,
+                                            openFavorites = { tab = Tab.LIBRARY; shelf = Shelf.FAVORITES },
+                                            openSearch = { tab = Tab.SEARCH },
+                                            openSettings = { showSettings = true },
+                                        )
+                                        Tab.SEARCH -> SearchScreen(player)
+                                        Tab.LIBRARY -> LibraryScreen(player) { shelf = it }
+                                        else -> SigilScreen(player, openAppearance = { showAppearance = true }, openSettings = { showSettings = true })
                                     }
-                                }
-                                val open = Ui.openPlaylist
-                                AnimatedVisibility(visible = open != null, enter = fadeIn(), exit = fadeOut()) {
-                                    if (open != null) PlaylistScreen(open, player) { Ui.openPlaylist = null }
                                 }
                             }
                         }
-                        // Lists fade out before the system's own buttons.
-                        if (glass != null) Box(
-                            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                                .background(Brush.verticalGradient(0f to look.base.copy(alpha = 0f), 0.4f to look.base.copy(alpha = 0.9f), 1f to look.base))
-                                .navigationBarsPadding().height(16.dp)
+                        // Pages fade out behind the bars.
+                        Box(
+                            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(below + 40.dp)
+                                .background(Brush.verticalGradient(0f to look.base.copy(alpha = 0f), 0.6f to look.base.copy(alpha = 0.78f), 1f to look.base))
                         )
                     }
                 }
 
-                AnimatedVisibility(
-                    visible = showNowPlaying && player.current != null,
-                    enter = slideInVertically { it },
-                    exit = slideOutVertically { it },
-                ) {
-                    CompositionLocalProvider(LocalLook provides coverLook, LocalAccent provides coverLook.accent) {
-                        MaterialTheme(colorScheme = coverScheme) {
-                            NowPlayingScreen(player) { showNowPlaying = false }
-                        }
-                    }
+                AnimatedVisibility(visible = nowPlaying, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
+                    NowPlayingScreen(player) { showNowPlaying = false }
                 }
+                if (nowPlaying) ToastPill(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 52.dp)) // over the cover, not the buttons
             }
             if (showSettings) SettingsScreen(openAppearance = { showAppearance = true }) { showSettings = false }
             if (showAppearance) AppearanceScreen { showAppearance = false }
@@ -272,5 +242,5 @@ private fun Backdrop(a: Appearance, look: Look, artwork: String?) {
             modifier = Modifier.fillMaxSize().then(if (a.bgBlur > 0.5f && !look.performance) Modifier.blur(a.bgBlur.dp) else Modifier),
         )
     }
-    if (look.glow > 0.01f && !a.amoled) AmbientGlow(look.accent, strength = 0.34f * look.glow, drawBase = false)
+    if (look.glow > 0.01f && look.base != Color.Black) AmbientGlow(look.accent, strength = 0.34f * look.glow)
 }

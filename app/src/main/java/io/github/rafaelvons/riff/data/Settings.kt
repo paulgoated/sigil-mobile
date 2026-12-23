@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.jsonObject
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -32,7 +33,7 @@ class Settings(context: Context) {
         private set
 
     // ── look ──
-    /** How Sigil looks. The older accent/background settings carry over the first time. */
+    /** How Sigil looks. The older accent/background settings carry over the first time, and what someone never chose is as it is now. */
     var appearance by mutableStateOf(loadAppearance())
         private set
 
@@ -63,7 +64,7 @@ class Settings(context: Context) {
         private set
 
     private fun loadLooks(): Map<String, Appearance> = runCatching {
-        CloudClient.json.decodeFromString(looksSerializer, prefs.getString("savedLooks", "{}") ?: "{}")
+        CloudClient.json.parseToJsonElement(prefs.getString("savedLooks", "{}") ?: "{}").jsonObject.mapValues { Appearance.read(it.value) }
     }.getOrDefault(emptyMap())
 
     fun saveLook(name: String, a: Appearance) = storeLooks(savedLooks + (name to a.copy(bgImage = null)))

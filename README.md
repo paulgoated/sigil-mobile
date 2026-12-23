@@ -12,7 +12,7 @@
 ## Pasang
 
 Unduh `Sigil.apk` dari [rilis terbaru](https://github.com/paulgoated/sigil-mobile/releases/latest) lalu buka di HP (Android 8 ke atas).
-Setelah itu Sigil mengecek versi baru sendiri: Settings, About.
+Setelah itu Sigil mengecek versi baru sendiri: lihat tab Sigil.
 
 ## Lisensi
 

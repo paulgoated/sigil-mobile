@@ -10,28 +10,14 @@ import android.util.Log
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
@@ -49,14 +35,9 @@ import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.rememberGraphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toIntSize
 
 /** What's behind the glass. Compose can't read the pixels below a panel, so they're recorded here and drawn again in it. */
@@ -111,7 +92,7 @@ internal fun glassLimit(look: Look): Float {
 internal fun glassTint(look: Look): Float {
     val worst = if (look.dark) Color.White else Color.Black
     return (50..100).map { it / 100f }.first { a ->
-        val l = look.base.copy(alpha = a).compositeOver(worst).luminance()
+        val l = look.pane.copy(alpha = a).compositeOver(worst).luminance()
         a == 1f || if (look.dark) l <= glassLimit(look) else l >= glassLimit(look)
     }
 }
@@ -119,18 +100,20 @@ internal fun glassTint(look: Look): Float {
 /**
  * A panel of glass: what's behind it is blurred, richer in color and bent at the rim, red and blue
  * a little differently. Brightness is evened out where text would get hard to read.
- * Without glass it's a solid panel.
+ * Without glass it's a plain panel, as solid as Panel opacity says and readable text needs.
  */
 @Composable
 fun Modifier.glass(shape: RoundedCornerShape): Modifier {
     val look = LocalLook.current
     val backdrop = LocalGlass.current
     if (backdrop == null || Build.VERSION.SDK_INT < 31) {
-        return clip(shape).background(MaterialTheme.colorScheme.surfaceContainer).border(0.5.dp, look.line, shape)
+        val solid = remember(look) { look.pane.copy(alpha = maxOf(look.panel, glassTint(look))) }
+        return clip(shape).background(solid).border(1.dp, look.line, shape)
     }
     val pane = rememberGraphicsLayer()
     val shader = remember { if (Build.VERSION.SDK_INT >= 33) glassShader() else null }
-    val tint = remember(look) { look.base.copy(alpha = if (shader != null) 0.3f else glassTint(look)) }
+    // On black there's little to see through, so the panel shows more of its own color.
+    val tint = remember(look) { look.pane.copy(alpha = if (shader == null) glassTint(look) else if (look.base == Color.Black) 0.6f else 0.3f) }
     val limit = remember(look) { glassLimit(look) }
     var origin by remember { mutableStateOf(Offset.Zero) }
     // The effect is only made again when the panel changes, not every time what's behind it moves.
@@ -154,12 +137,12 @@ fun Modifier.glass(shape: RoundedCornerShape): Modifier {
             drawLayer(pane)
             if (shader == null) drawRect(tint)
             drawContent()
-            val glint = if (look.dark) 0.55f else 0.95f
+            val glint = if (!look.dark) 0.95f else if (look.base == Color.Black) 0.3f else 0.55f
             drawOutline(
                 shape.createOutline(size, layoutDirection, this),
                 Brush.linearGradient(
                     0f to Color.White.copy(alpha = glint), 0.32f to Color.White.copy(alpha = 0.08f),
-                    0.62f to Color.White.copy(alpha = 0.05f), 1f to Color.White.copy(alpha = 0.6f),
+                    0.62f to Color.White.copy(alpha = 0.05f), 1f to Color.White.copy(alpha = glint.coerceAtMost(0.6f)),
                     start = Offset.Zero, end = Offset(size.width, size.height),
                 ),
                 style = Stroke(2.dp.toPx()), // half of it is outside the shape
@@ -232,37 +215,3 @@ half4 main(float2 p) {
     return half4(half3(g), 1.0);
 }
 """
-
-data class GlassTab(val label: String, val icon: ImageVector? = null)
-
-/** A floating bar with a few places to go to. */
-@Composable
-fun GlassTabs(tabs: List<GlassTab>, selected: Int, modifier: Modifier = Modifier, onSelect: (Int) -> Unit) {
-    Row(
-        modifier.fillMaxWidth().glass(pill()).padding(5.dp).selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        tabs.forEachIndexed { i, tab ->
-            val on = i == selected
-            val color = if (on) SigilColors.onAccent else SigilColors.onGlass
-            Column(
-                Modifier
-                    .weight(1f)
-                    .clip(pill())
-                    .background(if (on) LocalAccent.current else Color.Transparent)
-                    .selectable(on, role = Role.Tab) { onSelect(i) }
-                    .heightIn(min = 48.dp)
-                    .padding(vertical = 6.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                if (tab.icon != null) Icon(tab.icon, null, tint = color, modifier = Modifier.size(24.dp))
-                Text(
-                    tab.label, color = color, fontSize = if (tab.icon != null) 12.sp else 15.sp, fontWeight = FontWeight.SemiBold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
-}

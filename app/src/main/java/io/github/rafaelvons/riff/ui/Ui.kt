@@ -42,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -54,6 +55,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 
 /** App-wide UI state: which playlist is open, dialogs, the little message pill. */
@@ -69,6 +71,8 @@ object Ui {
         private set
     /** Bumped when custom lyrics change so the lyrics view reloads. */
     var lyricsVersion by mutableIntStateOf(0)
+    /** The open tab was tapped again: its page goes back to its top. */
+    val backToTop = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     private var toastId = 0
 
@@ -185,7 +189,7 @@ fun NameDialog(title: String, initial: String, confirm: String, onDismiss: () ->
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh,
-        title = { Text(title, fontFamily = Serif, fontSize = 28.sp, color = SigilColors.bone) },
+        title = { Title(title, 24) },
         text = {
             OutlinedTextField(
                 value = name, onValueChange = { name = it }, singleLine = true,
@@ -217,7 +221,7 @@ fun AddToPlaylistDialog(track: Track, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh,
-        title = { Text("Add to playlist", fontFamily = Serif, fontSize = 28.sp, color = SigilColors.bone) },
+        title = { Title("Add to playlist", 24) },
         text = {
             LazyColumn(Modifier.heightIn(max = 380.dp)) {
                 item {
@@ -244,7 +248,7 @@ fun AddToPlaylistDialog(track: Track, onDismiss: () -> Unit) {
                         PlaylistCover(p, 44.dp, 10.dp)
                         Column(Modifier.weight(1f).padding(start = 12.dp)) {
                             Text(p.name, color = SigilColors.bone, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("${p.tracks.size} songs", color = SigilColors.fog, fontSize = 12.sp)
+                            Text(songCount(p.tracks.size), color = SigilColors.fog, fontSize = 12.sp)
                         }
                         if (has) Icon(Icons.Rounded.Check, "Already added", tint = accent)
                     }
@@ -263,16 +267,16 @@ fun ToastPill(modifier: Modifier = Modifier) {
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Text(
             text,
-            color = Color(0xFFEEE9E3),
+            color = Color(0xFFF6F4F8),
             fontSize = 13.sp,
             maxLines = 5,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
-                .padding(horizontal = 24.dp, vertical = 4.dp)
-                .clip(pill())
+                .padding(horizontal = 8.dp, vertical = 8.dp)
+                .clip(rounded(22.dp))
                 .background(Color(0xF22A2830))
-                .border(0.5.dp, SigilColors.line, pill())
-                .padding(horizontal = 16.dp, vertical = 9.dp),
+                .border(1.dp, SigilColors.line, rounded(22.dp))
+                .padding(horizontal = 18.dp, vertical = 11.dp),
         )
     }
 }
@@ -288,10 +292,11 @@ fun DownloadMessages() {
 }
 
 @Composable
-fun EmptyState(title: String, body: String, modifier: Modifier = Modifier) {
+fun EmptyState(title: String, body: String, modifier: Modifier = Modifier, button: @Composable () -> Unit = {}) {
     Column(modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(title, fontFamily = Serif, fontSize = 28.sp, color = SigilColors.bone)
-        Text(body, color = SigilColors.fog, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
+        Title(title, 22)
+        Text(body, color = SigilColors.fog, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
+        button()
     }
 }
 
@@ -317,7 +322,7 @@ fun SongListDialog(onDismiss: () -> Unit, onImport: (name: String, text: String)
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh,
-        title = { Text("Paste a song list", fontFamily = Serif, fontSize = 28.sp, color = SigilColors.bone) },
+        title = { Title("Paste a song list", 24) },
         text = {
             Column {
                 Text("One song per line, like “Artist - Title”. Or open a CSV or text file exported from Spotify or another app, up to ${Importer.MAX_SONGS} songs.", color = SigilColors.fog, fontSize = 13.sp)

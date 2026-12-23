@@ -64,7 +64,7 @@ fun AudioSheet() {
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Audio", fontFamily = Serif, fontSize = 34.sp, color = SigilColors.bone)
+        Title("Audio", 28)
 
         SwitchRow("Equalizer", "10 bands, applied inside the player.", settings.eqEnabled) { commit(enabled = it) }
 

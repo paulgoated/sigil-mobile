@@ -53,7 +53,7 @@ class Updater(private val context: Context, private val http: OkHttpClient) {
             state = try {
                 val release = withContext(Dispatchers.IO) { fetchLatest() }
                 if (release.versionCode > BuildConfig.VERSION_CODE) {
-                    if (quiet) Ui.say("Sigil ${release.version} is available. Open Settings to update.")
+                    if (quiet) Ui.say("Sigil ${release.version} is available. Open the Sigil tab to update.")
                     State.Available(release)
                 } else {
                     withContext(Dispatchers.IO) { folder.deleteRecursively() }

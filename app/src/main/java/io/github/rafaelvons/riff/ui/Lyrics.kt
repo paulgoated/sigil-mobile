@@ -14,23 +14,20 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Undo
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -48,22 +45,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.delay
@@ -73,10 +66,10 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
-import coil3.compose.AsyncImage
 import io.github.rafaelvons.riff.SigilApp
 import io.github.rafaelvons.riff.data.LyricLine
 import io.github.rafaelvons.riff.data.LyricsService
@@ -117,14 +110,15 @@ fun rememberLyrics(track: Track): LyricsState {
 @Composable
 fun rememberSmoothPosition(player: PlayerConnection): Double {
     var value by remember { mutableDoubleStateOf(player.position) }
-    LaunchedEffect(player) {
+    LaunchedEffect(player, player.isPlaying) {
+        if (!player.isPlaying) snapshotFlow { player.position }.collect { value = it }
         var base = player.position
         var baseAt = System.nanoTime()
         while (true) {
             withFrameMillis { }
             val now = System.nanoTime()
             if (player.position != base) { base = player.position; baseAt = now }
-            value = if (player.isPlaying) base + (now - baseAt) / 1e9 else player.position
+            value = base + (now - baseAt) / 1e9
         }
     }
     return value
@@ -144,6 +138,17 @@ fun rememberTranslation(lines: List<LyricLine>?, enabled: Boolean): List<String>
     return result
 }
 
+/** The line that's being sung, or -1 before the first one. */
+internal fun activeLine(lines: List<LyricLine>, position: Double) = lines.indexOfLast { (it.time ?: Double.MAX_VALUE) <= position + 0.15 }
+
+/** How much of line [i] has been sung, from 0 to 1. Lyrics only say when a line starts, so this goes by its length. */
+internal fun sung(lines: List<LyricLine>, i: Int, position: Double): Float {
+    val start = lines[i].time ?: return 1f
+    val next = lines.getOrNull(i + 1)?.time ?: (start + 6.0)
+    val takes = min(next - start, max(1.2, lines[i].text.length * 0.075 + 0.6))
+    return ((position - start) / takes).toFloat().coerceIn(0f, 1f)
+}
+
 /**
  * The scrolling lyrics. Synced lines highlight in time; with word fill on, the current
  * line fills word by word (timed by letters, since LRC only has line times). No glow.
@@ -161,7 +166,7 @@ fun LyricsList(
     val accent = LocalAccent.current
     val position = rememberSmoothPosition(player)
     val synced = lines.any { it.time != null }
-    val active = if (!synced) -1 else lines.indexOfLast { (it.time ?: Double.MAX_VALUE) <= position + 0.15 }
+    val active = activeLine(lines, position)
     val listState = rememberLazyListState()
     val density = LocalDensity.current
     // Someone who scrolls the lyrics is reading them, so they stay put until a while after that.
@@ -181,26 +186,24 @@ fun LyricsList(
         following++
         try { listState.animateScrollToItem((active - before).coerceAtLeast(0)) } finally { following-- }
     }
-    val size: TextUnit = if (big) 40.sp else if (synced) 30.sp else 24.sp
+    val style = titleStyle(if (big) 34 else if (synced) 28 else 21)
     val dim = SigilColors.bone.copy(alpha = 0.64f)
     Box(modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(vertical = if (big) 160.dp else 80.dp),
+            modifier = Modifier.fillMaxSize().fadeEdges(if (big) 72.dp else 24.dp),
+            contentPadding = PaddingValues(vertical = if (big) 110.dp else 80.dp),
             horizontalAlignment = if (center) Alignment.CenterHorizontally else Alignment.Start,
         ) {
             itemsIndexed(lines) { i, line ->
                 val isActive = i == active
-                val text: AnnotatedString = if (isActive && app.settings.karaokeWords && line.time != null) {
-                    val next = lines.getOrNull(i + 1)?.time ?: (line.time + 6.0)
-                    val sung = min(next - line.time, max(1.2, line.text.length * 0.075 + 0.6))
-                    karaoke(line.text, ((position - line.time) / sung).toFloat().coerceIn(0f, 1f), SigilColors.bone, dim)
-                } else AnnotatedString(line.text)
+                val text =
+                    if (isActive && app.settings.karaokeWords) karaoke(line.text, sung(lines, i, position), SigilColors.bone, dim)
+                    else AnnotatedString(line.text)
                 val color = when {
                     !synced -> SigilColors.bone.copy(alpha = 0.85f)
                     isActive -> SigilColors.bone
-                    i < active -> SigilColors.bone.copy(alpha = 0.52f)
+                    i < active -> SigilColors.bone.copy(alpha = 0.56f)
                     else -> dim
                 }
                 Column(
@@ -211,20 +214,13 @@ fun LyricsList(
                         .padding(vertical = if (big) 12.dp else 9.dp),
                     horizontalAlignment = if (center) Alignment.CenterHorizontally else Alignment.Start,
                 ) {
-                    Text(
-                        text,
-                        fontFamily = Serif,
-                        fontSize = size,
-                        lineHeight = size * 1.14f,
-                        color = color,
-                        textAlign = if (center) TextAlign.Center else TextAlign.Start,
-                    )
+                    Text(text, color = color, style = style, textAlign = if (center) TextAlign.Center else TextAlign.Start)
                     val tr = translation?.getOrNull(i)
                     if (!tr.isNullOrBlank() && tr != line.text && line.text != "♪") {
                         Text(
                             tr,
                             fontSize = if (big) 18.sp else 15.sp,
-                            color = if (isActive) accent.copy(alpha = 0.9f) else SigilColors.fog,
+                            color = if (isActive) accent else SigilColors.fog,
                             textAlign = if (center) TextAlign.Center else TextAlign.Start,
                             modifier = Modifier.padding(top = 2.dp),
                         )
@@ -232,73 +228,62 @@ fun LyricsList(
                 }
             }
         }
-        if (browsing && active >= 0) Button(
-            onClick = { browsing = false },
-            colors = ButtonDefaults.buttonColors(containerColor = SigilColors.bone, contentColor = SigilColors.base),
-            modifier = Modifier.align(Alignment.BottomCenter).then(if (big) Modifier.navigationBarsPadding() else Modifier).padding(bottom = 8.dp),
-        ) { Text("Back to current line") }
+        if (browsing && active >= 0) Pill(
+            "Back to current line", Modifier.align(Alignment.BottomCenter).then(if (big) Modifier.navigationBarsPadding() else Modifier).padding(bottom = 8.dp), main = true,
+        ) { browsing = false }
     }
 }
 
 /** How long lyrics stay where someone scrolled them while the song plays. */
 private const val BROWSE_MS = 5000L
 
-/** Colors words that have been sung; the word being sung fades in. */
-private fun karaoke(text: String, progress: Float, on: Color, off: Color): AnnotatedString = buildAnnotatedString {
-    val total = text.length.coerceAtLeast(1)
-    val cut = progress * total
-    var i = 0
-    Regex("""\S+\s*""").findAll(text).forEach { m ->
-        if (m.range.first > i) append(text.substring(i, m.range.first))
-        val start = m.range.first.toFloat()
-        val end = (m.range.last + 1).toFloat()
-        val p = ((cut - start) / (end - start)).coerceIn(0f, 1f)
-        withStyleSpan(SpanStyle(color = lerp(off, on, p))) { append(m.value) }
-        i = m.range.last + 1
-    }
-    if (i < text.length) append(text.substring(i))
-}
+private val word = Regex("""\S+\s*""")
 
-private inline fun AnnotatedString.Builder.withStyleSpan(style: SpanStyle, block: AnnotatedString.Builder.() -> Unit) {
-    val index = pushStyle(style)
-    try { block() } finally { pop(index) }
+/** The words of a line, each with the space after it. */
+internal fun words(text: String): List<MatchResult> = word.findAll(text).toList()
+
+/** Colors words that have been sung; the word being sung fades in. With [sizes], each word has its own. */
+internal fun karaoke(text: String, progress: Float, on: Color, off: Color, sizes: List<TextUnit>? = null): AnnotatedString = buildAnnotatedString {
+    append(text)
+    val cut = progress * text.length
+    words(text).forEachIndexed { i, m ->
+        val end = m.range.last + 1
+        val p = ((cut - m.range.first) / (end - m.range.first)).coerceIn(0f, 1f)
+        addStyle(SpanStyle(lerp(off, on, p), sizes?.getOrNull(i) ?: TextUnit.Unspecified), m.range.first, end)
+    }
 }
 
 // ───────────────────────── fullscreen karaoke ─────────────────────────
 
 @Composable
-fun FullscreenLyrics(track: Track, player: PlayerConnection, translation: Boolean, onClose: () -> Unit) {
-    val lyrics = rememberLyrics(track)
-    val tr = rememberTranslation(lyrics.lines, translation)
+fun FullscreenLyrics(track: Track, player: PlayerConnection, lyrics: LyricsState, translation: List<String>?, soft: SoftCover, onClose: () -> Unit) {
     val view = LocalView.current
+    val look = LocalLook.current
     DisposableEffect(Unit) {
         view.keepScreenOn = true
         onDispose { view.keepScreenOn = false }
     }
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Box(Modifier.fillMaxSize().background(SigilColors.base)) {
-            AsyncImage(
-                model = track.artwork, contentDescription = null, contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().blur(90.dp), alpha = 0.45f,
-            )
-            Box(Modifier.fillMaxSize().background(SigilColors.base.copy(alpha = if (LocalLook.current.dark) 0.55f else 0.8f)))
-            val lines = lyrics.lines
-            when {
-                lines != null -> LyricsList(lines, player, tr, Modifier.padding(horizontal = 28.dp), big = true, center = true)
-                lyrics.missing -> EmptyState("No lyrics", "Add your own with the edit button.")
-                else -> CircularProgressIndicator(Modifier.align(Alignment.Center), color = LocalAccent.current)
-            }
-            Row(
-                Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))).padding(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "Close", tint = SigilColors.bone) }
-                Column(Modifier.weight(1f)) {
-                    Text(track.title, color = SigilColors.bone, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                    Text(track.artist, color = SigilColors.fog, fontSize = 13.sp, maxLines = 1)
-                }
-                IconButton(onClick = { player.toggle() }) {
-                    Icon(if (player.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (player.isPlaying) "Pause" else "Play", tint = SigilColors.bone)
+    FullPage(onClose) {
+        SigilTheme(remember(look) { look.onCover() }, MaterialTheme.colorScheme) {
+            Box(Modifier.fillMaxSize()) {
+                SoftBackdrop(soft)
+                val lines = lyrics.lines
+                Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)))) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                        RoundButton(Glyphs.Close, "Close", iconSize = 18.dp, onClick = onClose)
+                        Column(Modifier.weight(1f)) {
+                            Text(track.title, color = SigilColors.bone, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(track.artist, color = SigilColors.fog, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        RoundButton(if (player.isPlaying) Glyphs.Pause else Glyphs.Play, if (player.isPlaying) "Pause" else "Play") { player.toggle() }
+                    }
+                    Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
+                        when {
+                            lines != null -> LyricsList(lines, player, translation, Modifier.padding(horizontal = 28.dp), big = true, center = true)
+                            lyrics.missing -> EmptyState("No lyrics found", "LRCLIB doesn't have this song. Add your own with Edit.")
+                            else -> CircularProgressIndicator(color = SigilColors.bone)
+                        }
+                    }
                 }
             }
         }
@@ -319,13 +304,13 @@ fun LyricsEditor(track: Track, player: PlayerConnection, current: List<LyricLine
     var text by remember { mutableStateOf(initial) }
     var syncing by remember { mutableStateOf(false) }
 
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize().background(SigilColors.base).statusBarsPadding().navigationBarsPadding().padding(16.dp)) {
+    FullPage(onClose) {
+        Column(Modifier.fillMaxSize().background(SigilColors.base).windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "Close", tint = SigilColors.bone) }
-                Column(Modifier.weight(1f)) {
-                    Text(if (syncing) "Tap to sync" else "Edit lyrics", fontFamily = Serif, fontSize = 30.sp, color = SigilColors.bone)
-                    Text(track.title, color = SigilColors.fog, fontSize = 13.sp, maxLines = 1)
+                RoundButton(Glyphs.Close, "Close", iconSize = 18.dp, onClick = onClose)
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Title(if (syncing) "Tap to sync" else "Edit lyrics", 26)
+                    Text(track.title, color = SigilColors.fog, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             if (!syncing) {
@@ -348,16 +333,12 @@ fun LyricsEditor(track: Track, player: PlayerConnection, current: List<LyricLine
                     }) { Text("Reset", color = SigilColors.danger) }
                     Spacer(Modifier.weight(1f))
                     TextButton(onClick = { syncing = true }, enabled = text.isNotBlank()) { Text("Tap to sync", color = accent) }
-                    Button(
-                        onClick = {
-                            app.customLyrics.save(track, text)
-                            Ui.lyricsVersion++
-                            Ui.say("Lyrics saved")
-                            onClose()
-                        },
-                        enabled = text.isNotBlank(),
-                        colors = ButtonDefaults.buttonColors(containerColor = SigilColors.bone, contentColor = SigilColors.base),
-                    ) { Text("Save") }
+                    Pill("Save", main = true, enabled = text.isNotBlank()) {
+                        app.customLyrics.save(track, text)
+                        Ui.lyricsVersion++
+                        Ui.say("Lyrics saved")
+                        onClose()
+                    }
                 }
             } else {
                 TapSync(
@@ -399,8 +380,7 @@ private fun TapSync(lines: List<String>, player: PlayerConnection, onCancel: () 
                     )
                     Text(
                         l,
-                        fontFamily = Serif,
-                        fontSize = if (i == next) 26.sp else 20.sp,
+                        style = titleStyle(if (i == next) 24 else 18),
                         color = when {
                             i == next -> SigilColors.bone
                             i < next -> SigilColors.bone.copy(alpha = 0.5f)
@@ -426,14 +406,7 @@ private fun TapSync(lines: List<String>, player: PlayerConnection, onCancel: () 
             }) { Icon(Icons.Rounded.Undo, "Undo", tint = if (times.isNotEmpty()) SigilColors.bone else SigilColors.line) }
             Spacer(Modifier.weight(1f))
             TextButton(onClick = onCancel) { Text("Back", color = SigilColors.fog) }
-            Button(
-                onClick = {
-                    val timed = lines.mapIndexed { i, l -> LyricLine(i, times.getOrNull(i), l) }
-                    onSave(toLrc(timed))
-                },
-                enabled = times.isNotEmpty(),
-                colors = ButtonDefaults.buttonColors(containerColor = SigilColors.bone, contentColor = SigilColors.base),
-            ) { Text("Save") }
+            Pill("Save", main = true, enabled = times.isNotEmpty()) { onSave(toLrc(lines.mapIndexed { i, l -> LyricLine(i, times.getOrNull(i), l) })) }
         }
         Box(
             Modifier
@@ -450,7 +423,7 @@ private fun TapSync(lines: List<String>, player: PlayerConnection, onCancel: () 
                 Text(
                     if (next < lines.size) "Tap · line ${next + 1} of ${lines.size}" else "All lines timed — Save",
                     color = if (next < lines.size) SigilColors.onAccent else SigilColors.fog,
-                    fontWeight = FontWeight.SemiBold, fontSize = 17.sp,
+                    fontSize = 17.sp,
                 )
             }
         }

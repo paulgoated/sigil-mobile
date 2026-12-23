@@ -58,7 +58,7 @@ class GlassTest {
 
     private fun draw(name: String, look: Look, behind: DrawScope.() -> Unit): Bitmap {
         compose.setContent {
-            CompositionLocalProvider(LocalLook provides look, LocalAccent provides look.accent) {
+            CompositionLocalProvider(LocalLook provides look) {
                 val glass = rememberGlassBackdrop(true)
                 Box(Modifier.fillMaxSize()) {
                     Canvas(Modifier.fillMaxSize().behindGlass(glass)) { behind() }
