@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -11,6 +12,8 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,8 +25,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -40,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -48,24 +54,36 @@ import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.toSize
 import io.github.rafaelvons.riff.SigilApp
 import io.github.rafaelvons.riff.data.LyricLine
 import io.github.rafaelvons.riff.data.Track
+import io.github.rafaelvons.riff.data.formatClock
 import io.github.rafaelvons.riff.playback.PlayerConnection
+import kotlin.math.roundToInt
 
 /**
  * The lyrics as a poster: the line that's being sung in big words, below the cover, on the cover's strongest color.
- * How far the song is runs along the cover's lower edge.
+ * How far the song is runs along the cover's lower edge, which also moves it.
  */
 @Composable
 fun LyricsPoster(
@@ -86,15 +104,7 @@ fun LyricsPoster(
     BoxWithConstraints(Modifier.fillMaxSize().background(paper)) {
         val picture = (maxHeight - 400.dp).coerceIn(maxHeight * 0.34f, maxHeight * 0.53f)
         BigCover(track.artwork, Modifier.fillMaxWidth().height(picture).clip(posterEdge))
-        Box(Modifier.fillMaxWidth().height(picture).drawWithCache {
-            val edge = Path().apply { followEdge(size) }
-            val measure = PathMeasure().apply { setPath(edge, false) }
-            onDrawBehind {
-                drawPath(edge, look.bone.copy(alpha = 0.28f), style = Stroke(3.dp.toPx()))
-                val played = Path().also { measure.getSegment(0f, measure.length * player.progress, it) }
-                drawPath(played, look.bone, style = Stroke(4.dp.toPx(), cap = StrokeCap.Round))
-            }
-        })
+        CurvedScrubber(player, Modifier.fillMaxWidth().height(picture))
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 14.dp), Arrangement.SpaceBetween) {
             RoundButton(Glyphs.Down, "Back to the cover", iconSize = 23.dp, color = overCover, onClick = onBack)
             RoundButton(Glyphs.FullScreen, "Full screen", iconSize = 20.dp, color = overCover, onClick = onFullscreen)
@@ -130,6 +140,71 @@ fun LyricsPoster(
             }
         }
     }
+}
+
+/** How far the song is, along the cover's lower edge. A press on the line or close to it, and a finger that follows it, moves the song. */
+@Composable
+private fun CurvedScrubber(player: PlayerConnection, modifier: Modifier) {
+    val look = LocalLook.current
+    var dragging by remember { mutableStateOf<Float?>(null) }
+    val thick by animateDpAsState(if (dragging != null) 7.dp else 4.dp, label = "line")
+    BoxWithConstraints(
+        modifier
+            .semantics {
+                contentDescription = "Position in the song"
+                stateDescription = formatClock(player.position)
+                progressBarRangeInfo = ProgressBarRangeInfo(player.progress, 0f..1f)
+                setProgress { to -> (player.duration > 0).also { if (it) player.seekTo(to.coerceIn(0f, 1f) * player.duration) } }
+            }
+            .pointerInput(player) {
+                val spots = edgeSpots(size.toSize())
+                fun nearest(at: Offset) = spots.indices.minBy { (spots[it] - at).getDistanceSquared() }
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    val first = nearest(down.position)
+                    if (player.duration <= 0 || (spots[first] - down.position).getDistance() > 30.dp.toPx()) return@awaitEachGesture
+                    down.consume()
+                    dragging = first / (spots.size - 1f)
+                    try {
+                        while (true) {
+                            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                            val to = nearest(change.position) / (spots.size - 1f)
+                            change.consume()
+                            if (!change.pressed) { player.seekTo(to.toDouble() * player.duration); break }
+                            dragging = to
+                        }
+                    } finally { dragging = null }
+                }
+            }
+            .drawWithCache {
+                val edge = Path().apply { followEdge(size) }
+                val measure = PathMeasure().apply { setPath(edge, false) }
+                onDrawBehind {
+                    drawPath(edge, look.bone.copy(alpha = 0.28f), style = Stroke(3.dp.toPx()))
+                    val end = measure.length * (dragging ?: player.progress)
+                    val played = Path().also { measure.getSegment(0f, end, it) }
+                    drawPath(played, look.bone, style = Stroke(thick.toPx(), cap = StrokeCap.Round))
+                    if (dragging != null) drawCircle(look.bone, 9.dp.toPx(), measure.getPosition(end))
+                }
+            },
+    ) {
+        // The time a finger is at, above it.
+        val at = dragging ?: return@BoxWithConstraints
+        val (spots, half) = with(LocalDensity.current) { edgeSpots(Size(maxWidth.toPx(), maxHeight.toPx())) to 36.dp }
+        val spot = with(LocalDensity.current) { spots[(at * (spots.size - 1)).roundToInt()].let { DpOffset(it.x.toDp(), it.y.toDp()) } }
+        Text(
+            formatClock(at * player.duration),
+            Modifier.offset((spot.x - half).coerceIn(12.dp, maxWidth - half * 2 - 12.dp), spot.y - 66.dp).width(half * 2)
+                .clip(pill()).background(look.base.copy(alpha = 0.75f)).padding(vertical = 7.dp),
+            color = look.bone, fontSize = 16.sp, textAlign = TextAlign.Center, maxLines = 1,
+        )
+    }
+}
+
+/** Points along the edge, the same distance from each other. */
+private fun edgeSpots(size: Size): List<Offset> {
+    val measure = PathMeasure().apply { setPath(Path().apply { followEdge(size) }, false) }
+    return List(241) { measure.getPosition(measure.length * it / 240f) }
 }
 
 /** The curved lower edge of the cover, from left to right. */

@@ -28,7 +28,8 @@ import math, struct, wave
 w = wave.open("tone.wav", "wb"); w.setnchannels(1); w.setsampwidth(2); w.setframerate(8000)
 w.writeframes(b"".join(struct.pack("<h", int(3000 * math.sin(i / 3))) for i in range(8000 * 90))); w.close()
 PY
-for i in $(seq 12); do adb push tone.wav "/sdcard/Music/Tone $i.wav" > /dev/null; done
+# The list has the newest first, and "Tone 1" has to be in sight.
+for i in $(seq 12 -1 1); do adb push tone.wav "/sdcard/Music/Tone $i.wav" > /dev/null; done
 adb shell content call --uri content://media --method scan_volume --arg external_primary > /dev/null
 adb shell pm grant $PKG android.permission.READ_MEDIA_AUDIO
 }

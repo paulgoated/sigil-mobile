@@ -3,15 +3,21 @@ package io.github.rafaelvons.riff.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -65,6 +71,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -75,8 +83,11 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
@@ -87,6 +98,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
+import kotlin.math.abs
+import kotlinx.coroutines.launch
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -114,6 +127,7 @@ private class Fit(
 fun NowPlayingScreen(player: PlayerConnection, onClose: () -> Unit) {
     val track = player.current ?: return
     var view by rememberSaveable { mutableStateOf(View.COVER) }
+    var up by remember { mutableStateOf(true) } // where the pages move when the view changes
     var showAudio by rememberSaveable { mutableStateOf(false) }
     var translate by rememberSaveable { mutableStateOf(false) }
     var editLyrics by remember { mutableStateOf(false) }
@@ -122,8 +136,9 @@ fun NowPlayingScreen(player: PlayerConnection, onClose: () -> Unit) {
     val translation = rememberTranslation(lyrics.lines, translate && view == View.LYRICS)
     val soft = rememberSoftCover(track.artwork)
     val look = LocalLook.current
-    fun back() { if (view == View.COVER) onClose() else view = View.COVER }
-    BackHandler(enabled = view != View.COVER) { view = View.COVER }
+    fun show(next: View, upwards: Boolean = next != View.COVER) { up = upwards; view = next }
+    fun back() { if (view == View.COVER) onClose() else show(View.COVER) }
+    BackHandler(enabled = view != View.COVER) { show(View.COVER) }
 
     val chips: @Composable () -> Unit = {
         LyricChip("Translate", translate) { translate = !translate }
@@ -173,7 +188,7 @@ fun NowPlayingScreen(player: PlayerConnection, onClose: () -> Unit) {
                     if (!fit.titleOnTop) TitleRow(track, player.audioFormat)
                     Scrubber(player, Modifier.padding(top = if (fit.big) 4.dp else 0.dp))
                     Transport(player, fit.big, Modifier.padding(vertical = if (fit.big) 12.dp else 0.dp))
-                    Switches(player, view) { view = if (view == it) View.COVER else it }
+                    Switches(player, view) { show(if (view == it) View.COVER else it) }
                 }
             }
 
@@ -186,7 +201,20 @@ fun NowPlayingScreen(player: PlayerConnection, onClose: () -> Unit) {
                     controls(fit)
                     if (fit.big) Spacer(Modifier.weight(1f)) else Spacer(Modifier.height(8.dp))
                 }
-            } else AnimatedContent(view, Modifier.fillMaxSize(), { fadeIn() togetherWith fadeOut() }, label = "view") { shown ->
+            } else AnimatedContent(
+                view,
+                Modifier.fillMaxSize().swipes(enabled = view != View.QUEUE && !fit(view != View.COVER).scroll) { upwards ->
+                    // Up goes to the lyrics and from there on to the cover again, down goes back.
+                    if (view == View.LYRICS) show(View.COVER, upwards) else if (upwards) show(View.LYRICS)
+                },
+                {
+                    if (initialState == View.QUEUE || targetState == View.QUEUE) fadeIn() togetherWith fadeOut()
+                    else {
+                        val from = if (up) 1 else -1
+                        slideInVertically(tween(480, easing = GLIDE)) { it * from } togetherWith slideOutVertically(tween(480, easing = GLIDE)) { -it * from }
+                    }
+                }, label = "view",
+            ) { shown ->
                 val poster = shown == View.LYRICS && height >= 560.dp && lyrics.lines?.any { it.time != null } != false
                 val list = shown != View.COVER
                 val fit = fit(list)
@@ -201,7 +229,7 @@ fun NowPlayingScreen(player: PlayerConnection, onClose: () -> Unit) {
                         Box(Modifier.windowInsetsPadding(insets.only(WindowInsetsSides.Top))) { top(fit.titleOnTop) }
                     }
                     controls(fit)
-                    if (peek) Peek(player, lyrics, Modifier.padding(top = 28.dp)) { view = it }
+                    if (peek) Peek(player, lyrics, Modifier.padding(top = 28.dp)) { show(it) }
                     else Spacer(Modifier.windowInsetsPadding(insets.only(WindowInsetsSides.Bottom)).height(if (fit.big) 16.dp else 8.dp))
                 }
             }
@@ -211,6 +239,47 @@ fun NowPlayingScreen(player: PlayerConnection, onClose: () -> Unit) {
     if (showAudio) Sheet({ showAudio = false }) { AudioSheet() }
     if (editLyrics) LyricsEditor(track, player, lyrics.lines) { editLyrics = false }
     if (fullscreen) FullscreenLyrics(track, player, lyrics, translation, soft) { fullscreen = false }
+}
+
+/** The page gives way under a finger that moves up or down. [onSwipe] gets whether it went up, once it went far or fast enough. */
+@Composable
+private fun Modifier.swipes(enabled: Boolean, onSwipe: (up: Boolean) -> Unit): Modifier {
+    val scope = rememberCoroutineScope()
+    val shift = remember { Animatable(0f) }
+    val swiped by rememberUpdatedState(onSwipe)
+    return pointerInput(enabled) {
+        if (!enabled) return@pointerInput
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val speed = VelocityTracker().apply { addPointerInputChange(down) }
+            var dragging = false
+            try {
+                while (true) {
+                    val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                    if (!dragging && change.isConsumed) break // a control on the page has this finger
+                    speed.addPointerInputChange(change)
+                    val moved = change.position - down.position
+                    if (!dragging && moved.getDistance() > viewConfiguration.touchSlop) {
+                        if (abs(moved.x) > abs(moved.y)) break
+                        dragging = true
+                    }
+                    if (dragging) {
+                        change.consume()
+                        scope.launch { shift.snapTo(moved.y * 0.45f) }
+                    }
+                    if (!change.pressed) {
+                        // Where the finger let go and where it was heading. draggable() leaves out the move that comes
+                        // with letting go, and that is most of a quick flick when frames are slow.
+                        val reach = moved.y + speed.calculateVelocity().y * 0.15f
+                        if (dragging && reach * moved.y > 0f && abs(reach) > 72.dp.toPx()) swiped(moved.y < 0f)
+                        break
+                    }
+                }
+            } finally {
+                if (dragging) scope.launch { shift.animateTo(0f, tween(420, easing = GLIDE)) }
+            }
+        }
+    }.graphicsLayer { translationY = shift.value }
 }
 
 /** Buttons and text over a cover sit on this, so they can be seen on any. */

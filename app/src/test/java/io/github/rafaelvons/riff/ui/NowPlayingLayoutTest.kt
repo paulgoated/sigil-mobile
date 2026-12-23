@@ -9,14 +9,17 @@ import androidx.activity.ComponentActivity
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -208,6 +211,36 @@ class NowPlayingLayoutTest {
     }
 
     @Test @Config(qualifiers = "w411dp-h891dp-xhdpi") fun tall() { show("tall"); checkAllVisible(cover = false); checkPoster("tall", 260) }
+
+    /** Up goes from the cover to the lyrics and on to the cover again; down goes back; a short move does nothing. */
+    @Test @Config(qualifiers = "w411dp-h891dp-xhdpi") fun swipes() {
+        show("swipes")
+        compose.mainClock.autoAdvance = false
+        fun go(from: Float, to: Float, name: String) {
+            compose.onRoot().performTouchInput { swipe(Offset(width * .4f, height * from), Offset(width * .4f, height * to), 200) }
+            for (i in 1..3) { compose.mainClock.advanceTimeBy(80); save("$name-$i") }
+            compose.mainClock.advanceTimeBy(1500)
+        }
+        fun lyrics() = compose.onAllNodesWithTag("lyrics").fetchSemanticsNodes().isNotEmpty()
+        fun cover() = compose.onAllNodesWithTag("cover").fetchSemanticsNodes().isNotEmpty()
+        go(.3f, .28f, "swipe-short")
+        assertTrue("a short move changed the page", cover() && !lyrics())
+        go(.4f, .15f, "swipe-lyrics")
+        assertTrue("up shows the lyrics", lyrics() && !cover())
+        go(.4f, .15f, "swipe-cover")
+        assertTrue("up again shows the cover", cover() && !lyrics())
+        go(.4f, .15f, "swipe-lyrics-again")
+        go(.15f, .4f, "swipe-down")
+        assertTrue("down goes back to the cover", cover() && !lyrics())
+        // Slow frames: one short move, and the rest of the way comes with the finger letting go.
+        compose.onRoot().performTouchInput {
+            down(Offset(width * .4f, height * .4f))
+            advanceEventTime(120); moveBy(Offset(0f, -40.dp.toPx()))
+            advanceEventTime(120); updatePointerBy(0, Offset(0f, -height * .2f)); up()
+        }
+        compose.mainClock.advanceTimeBy(1500)
+        assertTrue("a quick flick shows the lyrics", lyrics() && !cover())
+    }
 
     /** The words of a new line come in one after another, and the line is whole after that. */
     @Test @Config(qualifiers = "w411dp-h891dp-xhdpi") fun nextLineComesIn() {

@@ -72,8 +72,10 @@ fun SearchScreen(player: PlayerConnection) {
                 )
             }
             else -> {
-                item { TopResult(results.first(), player) { player.play(results) } }
-                itemsIndexed(results.drop(1)) { i, track -> TrackRow(track, player) { player.play(results, i + 1) } }
+                // Other results only share a word with the search. Autoplay follows with songs like the one that was picked.
+                fun play(i: Int) = if (app.settings.autoplay && results[i].supportsRadio) player.play(listOf(results[i])) else player.play(results, i)
+                item { TopResult(results.first(), player) { play(0) } }
+                itemsIndexed(results.drop(1)) { i, track -> TrackRow(track, player) { play(i + 1) } }
             }
         }
     }
