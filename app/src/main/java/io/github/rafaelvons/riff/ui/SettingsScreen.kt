@@ -331,12 +331,11 @@ private fun AboutSection() {
         settings.updateUpdateCheck(it)
     }
     Text(
-        "Based on Riff by rootscripts. Unofficial, not affiliated with the original project. " +
-            "Uses NewPipe Extractor. Free software under the GNU GPL 3.0. Lyrics from LRCLIB. Translations by Google Translate.",
+        "Uses NewPipe Extractor. Free software under the GNU GPL 3.0. Lyrics from LRCLIB. Translations by Google Translate.",
         Modifier.padding(top = 10.dp), color = SigilColors.fog, fontSize = 13.sp,
     )
     Row {
-        TextButton(onClick = { links.openUri("https://github.com/rootscripts/riff") }) { Text("Original Riff", color = LocalAccent.current) }
+        TextButton(onClick = { links.openUri("https://github.com/paulgoated/sigil-mobile/blob/main/app/src/main/assets/NOTICE.md") }) { Text("Licenses", color = LocalAccent.current) }
         TextButton(onClick = { links.openUri("https://github.com/paulgoated/sigil-mobile") }) { Text("Source code", color = LocalAccent.current) }
     }
 }

@@ -2,7 +2,7 @@
 
 ## Riff
 
-Sigil is based on Riff by rootscripts (https://github.com/rootscripts/riff), under the MIT License:
+Parts of Sigil come from Riff, under the MIT License:
 
 MIT License
 
@@ -28,7 +28,7 @@ SOFTWARE.
 
 ## NewPipe Extractor
 
-https://github.com/TeamNewPipe/NewPipeExtractor, GNU GPL 3.0. See LICENSE.
+https://github.com/TeamNewPipe/NewPipeExtractor, GNU GPL 3.0. See LICENSE in the source code.
 
 ## Inter and Instrument Serif
 
