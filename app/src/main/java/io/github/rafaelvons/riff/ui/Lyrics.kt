@@ -1,7 +1,12 @@
 package io.github.rafaelvons.riff.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +40,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -47,11 +54,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
@@ -106,10 +117,14 @@ fun rememberLyrics(track: Track): LyricsState {
     return state
 }
 
-/** Player position that moves every frame between the player's 250 ms updates, for smooth karaoke. */
+/**
+ * Player position that moves every frame between the player's 250 ms updates, for smooth karaoke.
+ * Read it while drawing or in a derived state: anything else that reads it is composed anew on every frame.
+ */
 @Composable
-fun rememberSmoothPosition(player: PlayerConnection): Double {
-    var value by remember { mutableDoubleStateOf(player.position) }
+fun rememberSmoothPosition(player: PlayerConnection): State<Double> {
+    val state = remember { mutableDoubleStateOf(player.position) }
+    var value by state
     LaunchedEffect(player, player.isPlaying) {
         if (!player.isPlaying) snapshotFlow { player.position }.collect { value = it }
         var base = player.position
@@ -121,7 +136,7 @@ fun rememberSmoothPosition(player: PlayerConnection): Double {
             value = base + (now - baseAt) / 1e9
         }
     }
-    return value
+    return state
 }
 
 /** Translations for the lines, or null while off / loading / unavailable. */
@@ -166,7 +181,8 @@ fun LyricsList(
     val accent = LocalAccent.current
     val position = rememberSmoothPosition(player)
     val synced = lines.any { it.time != null }
-    val active = activeLine(lines, position)
+    val active by remember(lines) { derivedStateOf { activeLine(lines, position.value) } }
+    val measurer = rememberTextMeasurer(cacheSize = 0)
     val listState = rememberLazyListState()
     val density = LocalDensity.current
     // Someone who scrolls the lyrics is reading them, so they stay put until a while after that.
@@ -184,7 +200,11 @@ fun LyricsList(
         val height = snapshotFlow { listState.layoutInfo.viewportSize.height }.first { it > 0 }
         val before = if (height < with(density) { (if (big) 560.dp else 400.dp).toPx() }) 0 else if (big) 1 else 2
         following++
-        try { listState.animateScrollToItem((active - before).coerceAtLeast(0)) } finally { following-- }
+        val to = (active - before).coerceAtLeast(0)
+        try {
+            val shown = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == to }
+            if (shown != null) listState.animateScrollBy(shown.offset.toFloat(), tween(650, easing = GLIDE)) else listState.animateScrollToItem(to)
+        } finally { following-- }
     }
     val style = titleStyle(if (big) 34 else if (synced) 28 else 21)
     val dim = SigilColors.bone.copy(alpha = 0.64f)
@@ -197,24 +217,32 @@ fun LyricsList(
         ) {
             itemsIndexed(lines) { i, line ->
                 val isActive = i == active
-                val text =
-                    if (isActive && app.settings.karaokeWords) karaoke(line.text, sung(lines, i, position), SigilColors.bone, dim)
-                    else AnnotatedString(line.text)
-                val color = when {
-                    !synced -> SigilColors.bone.copy(alpha = 0.85f)
-                    isActive -> SigilColors.bone
-                    i < active -> SigilColors.bone.copy(alpha = 0.56f)
-                    else -> dim
-                }
+                val fills = isActive && app.settings.karaokeWords
+                val bone = SigilColors.bone
+                // The current line grows and brightens, the one before it steps back.
+                val color by animateColorAsState(
+                    when {
+                        !synced -> bone.copy(alpha = 0.85f)
+                        isActive -> bone
+                        i < active -> bone.copy(alpha = 0.56f)
+                        else -> dim
+                    }, tween(450), label = "color",
+                )
+                val size by animateFloatAsState(if (isActive || !synced) 1f else 0.94f, tween(550, easing = GLIDE), label = "size")
+                var layout by remember(line) { mutableStateOf<TextLayoutResult?>(null) }
                 Column(
                     Modifier
                         .fillMaxWidth()
+                        .graphicsLayer { scaleX = size; scaleY = size; transformOrigin = TransformOrigin(if (center) 0.5f else 0f, 0.5f) }
                         .clip(rounded(12.dp))
                         .clickable(enabled = line.time != null, onClickLabel = "Play from here") { line.time?.let(player::seekTo); browsing = false }
                         .padding(vertical = if (big) 12.dp else 9.dp),
                     horizontalAlignment = if (center) Alignment.CenterHorizontally else Alignment.Start,
                 ) {
-                    Text(text, color = color, style = style, textAlign = if (center) TextAlign.Center else TextAlign.Start)
+                    Text(
+                        line.text, if (fills) Modifier.sungWords({ layout }, measurer, bone, dim, lift = false) { sung(lines, i, position.value) } else Modifier,
+                        color = color, style = style, textAlign = if (center) TextAlign.Center else TextAlign.Start, onTextLayout = { layout = it },
+                    )
                     val tr = translation?.getOrNull(i)
                     if (!tr.isNullOrBlank() && tr != line.text && line.text != "♪") {
                         Text(
@@ -233,6 +261,9 @@ fun LyricsList(
         ) { browsing = false }
     }
 }
+
+/** Sets off at once and takes its time to arrive. */
+internal val GLIDE = CubicBezierEasing(0.25f, 0.1f, 0.1f, 1f)
 
 /** How long lyrics stay where someone scrolled them while the song plays. */
 private const val BROWSE_MS = 5000L

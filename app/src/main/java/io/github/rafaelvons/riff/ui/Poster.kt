@@ -1,10 +1,13 @@
 package io.github.rafaelvons.riff.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -26,9 +29,13 @@ import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,8 +47,10 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
@@ -142,8 +151,11 @@ private val posterEdge = GenericShape { size, _ ->
 private fun CurrentLine(lines: List<LyricLine>, player: PlayerConnection, translation: List<String>?, onClick: () -> Unit) {
     val fill = SigilApp.instance.settings.karaokeWords
     val position = rememberSmoothPosition(player)
+    val active by remember(lines) { derivedStateOf { activeLine(lines, position.value) } }
+    val measurer = rememberTextMeasurer(cacheSize = 0)
     val bone = SigilColors.bone
-    BoxWithConstraints(Modifier.fillMaxSize().clip(rounded(16.dp)).clickable(onClickLabel = "Show all lyrics", onClick = onClick)) {
+    // Not clipped: the old line leaves over the edge.
+    BoxWithConstraints(Modifier.fillMaxSize().clickable(onClickLabel = "Show all lyrics", onClick = onClick)) {
         val density = LocalDensity.current
         val width = maxWidth
         // Room for two lines of translation and two of the next line. The next line goes first when there's little.
@@ -151,24 +163,36 @@ private fun CurrentLine(lines: List<LyricLine>, player: PlayerConnection, transl
         val withNext = maxHeight - below * (if (translation != null) 2 else 1) >= 120.dp
         val height = maxHeight - below * ((if (translation != null) 1 else 0) + (if (withNext) 1 else 0))
         AnimatedContent(
-            activeLine(lines, position),
-            transitionSpec = { fadeIn(tween(260)) + slideInVertically(tween(260)) { it / 8 } togetherWith fadeOut(tween(140)) },
+            active,
+            // The old line leaves upwards; the words of the new one come in by themselves.
+            transitionSpec = { fadeIn(tween(1)) togetherWith fadeOut(tween(150)) + slideOutVertically(tween(180)) { -it / 9 } using SizeTransform(clip = false) },
             label = "line",
         ) { i ->
             val text = lines.getOrNull(i)?.text?.ifBlank { null } ?: "♪"
             val words = with(density) { rememberWords(text, width.roundToPx(), height.roundToPx(), minOf(width * 0.2f, 92.dp).toSp()) }
+            var layout by remember(text) { mutableStateOf<TextLayoutResult?>(null) }
+            val come = remember { Animatable(0f) }
+            LaunchedEffect(Unit) { come.animateTo(1f, tween(ENTRY_MS, easing = LinearEasing)) }
+            val follows = Modifier.graphicsLayer {
+                val f = GLIDE.transform(((come.value - 0.15f) / 0.6f).coerceIn(0f, 1f))
+                alpha = f
+                translationY = (1f - f) * 12.dp.toPx()
+            }
             Column(Modifier.fillMaxSize()) {
                 Text(
-                    karaoke(text, if (fill && i >= 0) sung(lines, i, position) else 1f, bone, bone.copy(alpha = 0.5f), words.sizes),
-                    color = bone, style = words.style, overflow = TextOverflow.Ellipsis,
+                    remember(text, words, bone) { karaoke(text, 1f, bone, bone, words.sizes) },
+                    Modifier.sungWords({ layout }, measurer, bone, bone.copy(alpha = 0.5f), lift = fill, come = { come.value }) {
+                        if (fill && i >= 0) sung(lines, i, position.value) else 1f
+                    },
+                    color = bone, style = words.style, overflow = TextOverflow.Ellipsis, onTextLayout = { layout = it },
                 )
                 val other = translation?.getOrNull(i)
                 if (!other.isNullOrBlank() && other != text) Text(
-                    other, Modifier.padding(top = 8.dp), color = bone.copy(alpha = 0.9f), fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    other, follows.padding(top = 8.dp), color = bone.copy(alpha = 0.9f), fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
                 val next = lines.getOrNull(i + 1)?.text
                 if (withNext && !next.isNullOrBlank()) Text(
-                    next, Modifier.padding(top = 8.dp), color = bone.copy(alpha = 0.7f), fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    next, follows.padding(top = 8.dp), color = bone.copy(alpha = 0.7f), fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -184,9 +208,10 @@ private fun rememberWords(text: String, width: Int, height: Int, biggest: TextUn
     val title = titleStyle(40)
     return remember(text, width, height, biggest, title) {
         val words = words(text)
-        val turns = listOf(1f, 1f, 0.74f, 0.84f)
+        val turns = listOf(1f, 0.64f, 1f, 0.86f)
+        val long = words.any { it.value.trim().length > 3 }
         var turn = 0
-        val shares = words.map { if (it.value.trim().length <= 3) 0.62f else turns[turn++ % turns.size] }
+        val shares = words.map { if (long && it.value.trim().length <= 3) 0.56f else turns[turn++ % turns.size] }
         val largest = shares.maxOrNull() ?: 1f
         fun at(scale: Float): Words {
             val size = biggest * scale

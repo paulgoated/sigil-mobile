@@ -209,6 +209,21 @@ class NowPlayingLayoutTest {
 
     @Test @Config(qualifiers = "w411dp-h891dp-xhdpi") fun tall() { show("tall"); checkAllVisible(cover = false); checkPoster("tall", 260) }
 
+    /** The words of a new line come in one after another, and the line is whole after that. */
+    @Test @Config(qualifiers = "w411dp-h891dp-xhdpi") fun nextLineComesIn() {
+        show("next-line")
+        openLyrics("next-line")
+        player.seekTo(68.0)
+        settle()
+        for (i in 1..8) { compose.mainClock.advanceTimeBy(96); save("next-line-$i") }
+        compose.mainClock.advanceTimeBy(1000)
+        save("next-line-9")
+        val pane = compose.onNodeWithTag("lyrics").bounds()
+        val line = compose.onNodeWithText("tanpa banyak kata 8", useUnmergedTree = true).bounds()
+        assertTrue("$line is outside $pane", line.top >= pane.top && line.bottom <= pane.bottom && line.height > 20.dp)
+        assertTrue("the old line stayed", compose.onAllNodesWithText(CURRENT, useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+    }
+
     // Minus the system bars, about what 360 x 640 leaves.
     @Test @Config(qualifiers = "w360dp-h560dp-xhdpi") fun short() { show("short"); checkAllVisible(cover = false); checkPoster("short", 200) }
 
