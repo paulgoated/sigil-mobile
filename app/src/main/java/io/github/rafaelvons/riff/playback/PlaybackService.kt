@@ -85,7 +85,7 @@ class PlaybackService : MediaSessionService() {
             onPhone = { app.downloads.fileFor(it) != null || Streams.whole(app.streamCache, it) != null },
             forget = { track, damaged ->
                 app.device.forget(track.source.wire, track.id)
-                if (damaged) {
+                if (damaged && track.isStreaming) {
                     app.downloads.markDamaged(track)
                     Streams.forget(app.streamCache, track)
                 }

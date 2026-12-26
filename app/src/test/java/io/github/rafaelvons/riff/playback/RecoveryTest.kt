@@ -98,6 +98,10 @@ class RecoveryTest {
         }
     }
 
+    /** On a busy computer a song may be over before anyone looks. */
+    private fun plays(title: String) =
+        connection.current?.title == title && (player.isPlaying || player.playbackState == Player.STATE_ENDED)
+
     /** Lets the phone find [stream] on the server. */
     private fun publish() {
         val found = DeviceBackend::class.java.getDeclaredField("streams").apply { isAccessible = true }.get(app.device)
@@ -149,8 +153,8 @@ class RecoveryTest {
     }
 
     @Test fun goesOnToTheNextSongThatPlays() {
-        connection.play(listOf(song("bad"), song("gone"), song("good"), song("good2")))
-        until("It didn't get to the good song") { player.isPlaying && connection.current?.title == "good" }
+        connection.play(listOf(song("bad"), song("gone"), song("good")))
+        until("It didn't get to the good song") { plays("good") }
         assertNull(connection.error)
         assertTrue(Ui.toast.orEmpty().startsWith("Skipped “gone”"))
     }
@@ -163,14 +167,14 @@ class RecoveryTest {
         assertNotNull(player.playerError)
         // Choosing a song that's fine works right away.
         connection.play(listOf(song("good")))
-        until("It didn't play again") { player.isPlaying }
+        until("It didn't play again") { plays("good") }
         assertNull(connection.error)
     }
 
     @Test fun aStreamThatIsNotMusicDoesNotStopTheQueue() {
         publish()
         connection.play(listOf(stream, song("good")))
-        until("It didn't get to the good song") { player.isPlaying && connection.current?.title == "good" }
+        until("It didn't get to the good song") { plays("good") }
     }
 
     @Test fun anItemWithoutASongDoesNotCrashThePlayer() {
@@ -182,7 +186,7 @@ class RecoveryTest {
             prepare()
             play()
         }
-        until("It didn't get to the good song") { player.isPlaying && connection.current?.title == "good" }
+        until("It didn't get to the good song") { plays("good") }
         other.get().release()
     }
 

@@ -12,6 +12,7 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.ContentMetadata
@@ -55,13 +56,18 @@ object Streams {
             .setAllowCrossProtocolRedirects(true)
             .setKeepPostFor302Redirects(true)
         val chunked = DataSource.Factory { YoutubeChunkedDataSource(http.createDataSource(), resolver::renew) }
-        val network = app.streamCache?.let { cache ->
-            CacheDataSource.Factory()
-                .setCache(cache)
-                .setUpstreamDataSourceFactory(chunked)
-                .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
-                .apply { if (!keep) setCacheWriteDataSinkFactory(null) }
-        } ?: chunked
+        val network = DataSource.Factory {
+            WhenOpened {
+                app.streamCache?.let { cache ->
+                    CacheDataSource.Factory()
+                        .setCache(cache)
+                        .setUpstreamDataSourceFactory(chunked)
+                        .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+                        .apply { if (!keep) setCacheWriteDataSinkFactory(null) }
+                        .createDataSource()
+                } ?: chunked.createDataSource()
+            }
+        }
         ResolvingDataSource(DefaultDataSource.Factory(context, network).createDataSource(), resolver)
     }
 
@@ -106,6 +112,27 @@ object Streams {
             return if (final) C.TIME_UNSET else super.getRetryDelayMsFor(info)
         }
     }
+}
+
+/** Makes the real source once it's needed: songs on the phone never open the cache and its database. */
+private class WhenOpened(private val make: () -> DataSource) : DataSource {
+    private var source: DataSource? = null
+    private val listeners = mutableListOf<TransferListener>()
+
+    override fun open(dataSpec: DataSpec): Long {
+        val opened = source ?: make().also { made -> listeners.forEach(made::addTransferListener); source = made }
+        return opened.open(dataSpec)
+    }
+
+    override fun addTransferListener(transferListener: TransferListener) {
+        listeners += transferListener
+        source?.addTransferListener(transferListener)
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int = source!!.read(buffer, offset, length)
+    override fun getUri(): Uri? = source?.uri
+    override fun getResponseHeaders(): Map<String, List<String>> = source?.responseHeaders.orEmpty()
+    override fun close() { source?.close() }
 }
 
 /**
