@@ -7,13 +7,15 @@
 set -euo pipefail
 
 versions=(12-robolectric-7732740-i7 14-robolectric-10818077-i7 15-robolectric-12650502-i7)
-sources=(https://repo1.maven.org/maven2 https://maven-central.storage-download.googleapis.com/maven2)
+# Google's mirror of Maven Central comes first: Maven Central itself often turns GitHub's computers away (429).
+sources=(https://maven-central.storage-download.googleapis.com/maven2 https://repo1.maven.org/maven2)
 name=android-all-instrumented
 home=$HOME/.m2/repository/org/robolectric/$name
 
 fetch() { # source, version, folder
   for file in "$name-$2".{pom,jar}{.sha512,}; do
-    curl -fsSL --retry 4 --retry-all-errors --connect-timeout 20 --max-time 300 -o "$3/$file" "$1/org/robolectric/$name/$2/$file" || return 1
+    # A refusal can ask to come back in half an hour. The limits make this go on to the next source instead.
+    timeout 200 curl -fsSL --retry 4 --retry-all-errors --retry-max-time 45 --connect-timeout 15 --max-time 150 -o "$3/$file" "$1/org/robolectric/$name/$2/$file" || return 1
   done
   for file in "$name-$2".{pom,jar}; do
     echo "$(cat "$3/$file.sha512")  $3/$file" | sha512sum --check --quiet || return 1
