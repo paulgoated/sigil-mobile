@@ -68,7 +68,8 @@ jobs:
         if: failure()
         run: |
           ls app/build/test-results/testReleaseUnitTest || true
-          for f in app/hs_err_pid*.log; do [ -f "$f" ] && head -n 120 "$f"; done; true
+          for f in app/hs_err_pid*.log; do [ -f "$f" ] && head -n 120 "$f"; done
+          for f in app/build/test-jvm/*.log; do echo "== $f"; grep -v NoSuchMethodError "$f" | cut -c1-400 | tail -n 25; done; true
 
       - uses: actions/upload-artifact@v4
         with:
