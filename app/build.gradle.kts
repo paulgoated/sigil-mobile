@@ -111,11 +111,8 @@ tasks.withType<Test>().configureEach {
     forkEvery = 1
     maxParallelForks = 2
     systemProperty("java.library.path", rootProject.file("core/target/release").path)
-    // When a test takes its whole process down, there is no report: this tells which one it was, and why.
+    // When a test takes its whole process down, there is no report: this tells which one it was.
     testLogging { events("started", "failed") }
-    val logs = layout.buildDirectory.dir("test-jvm").get().asFile
-    doFirst { logs.mkdirs() }
-    jvmArgs("-Xlog:exceptions=info:file=$logs/%p.log:uptime,tid:filecount=0")
 }
 
 dependencies {

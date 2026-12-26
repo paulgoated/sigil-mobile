@@ -42,7 +42,8 @@ import java.io.File
 @Config(sdk = [34], application = SigilApp::class, qualifiers = "w390dp-h820dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class FoldersTest {
-    @get:Rule val compose = createEmptyComposeRule()
+    @get:Rule(order = 0) val drawing = NativeDrawing()
+    @get:Rule(order = 1) val compose = createEmptyComposeRule()
 
     class MediaList : ContentProvider() {
         override fun query(uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, order: String?): Cursor {

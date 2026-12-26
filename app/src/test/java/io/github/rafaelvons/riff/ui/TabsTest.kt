@@ -51,7 +51,8 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [34], application = SigilApp::class, qualifiers = "w390dp-h820dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class TabsTest {
-    @get:Rule val compose = createEmptyComposeRule()
+    @get:Rule(order = 0) val drawing = NativeDrawing()
+    @get:Rule(order = 1) val compose = createEmptyComposeRule()
 
     private val app get() = RuntimeEnvironment.getApplication() as SigilApp
 

@@ -47,7 +47,8 @@ class GlassTest {
         }
     }
 
-    @get:Rule val rules: RuleChain = RuleChain.outerRule(screen).around(compose)
+    @get:Rule(order = 0) val drawing = NativeDrawing()
+    @get:Rule(order = 1) val rules: RuleChain = RuleChain.outerRule(screen).around(compose)
 
     private val busy: DrawScope.() -> Unit = {
         val colors = listOf(Color.White, Color.Black, Color(0xFFFFD54F), Color(0xFFE91E63), Color(0xFF00BCD4), Color(0xFF1B1450))
