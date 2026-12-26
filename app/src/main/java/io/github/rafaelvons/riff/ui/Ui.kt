@@ -167,7 +167,7 @@ fun formatBytes(b: Long): String = when {
 /** Two-by-two artwork mosaic like the desktop playlist covers. */
 @Composable
 fun PlaylistCover(playlist: Playlist, size: Dp, radius: Dp = 14.dp) {
-    val arts = playlist.tracks.mapNotNull { it.artwork }.distinct()
+    val arts = remember(playlist.tracks) { playlist.tracks.asSequence().mapNotNull { it.artwork }.distinct().take(4).toList() }
     val shape = rounded(radius)
     when {
         arts.size >= 4 -> Column(Modifier.size(size).clip(shape)) {

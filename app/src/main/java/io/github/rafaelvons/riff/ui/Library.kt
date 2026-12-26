@@ -1,10 +1,5 @@
 package io.github.rafaelvons.riff.ui
 
-import android.Manifest
-import android.content.pm.PackageManager
-import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -13,7 +8,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,10 +17,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
@@ -52,16 +44,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
 import io.github.rafaelvons.riff.SigilApp
-import io.github.rafaelvons.riff.data.LocalMusic
 import io.github.rafaelvons.riff.data.Playlist
 import io.github.rafaelvons.riff.data.Track
 import io.github.rafaelvons.riff.data.formatClock
@@ -99,7 +88,7 @@ fun LibraryScreen(player: PlayerConnection, open: (Shelf) -> Unit) {
                     ShelfCard(Shelf.DOWNLOADS, downloaded.size, Modifier.weight(1f), open = open)
                 }
                 Row(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(10.dp)) {
-                    ShelfCard(Shelf.PHONE, phone.tracks?.size, Modifier.weight(1f), note = if (phone.allowed) null else "Allow access", open = open)
+                    ShelfCard(Shelf.PHONE, phone.songs?.tracks?.size, Modifier.weight(1f), note = if (phone.readable) null else "Allow access", open = open)
                     ShelfCard(Shelf.HISTORY, history.size, Modifier.weight(1f), open = open)
                 }
             }
@@ -193,38 +182,38 @@ private fun PlaylistRow(p: Playlist, player: PlayerConnection) {
 // ───────────────────────── a shelf ─────────────────────────
 
 @Composable
-fun ShelfScreen(shelf: Shelf, player: PlayerConnection, onBack: () -> Unit) {
+fun ShelfScreen(shelf: Shelf, player: PlayerConnection, openFolder: (FolderPage) -> Unit, onBack: () -> Unit) {
     val app = SigilApp.instance
     when (shelf) {
         Shelf.FAVORITES -> {
             val favorites by app.library.favorites.collectAsState()
-            Songs(shelf, favorites, player, onBack, "No favorites yet", "Use the heart on a song to keep it here.")
+            Songs(shelf.label, favorites, player, onBack, "No favorites yet", "Use the heart on a song to keep it here.")
         }
         Shelf.HISTORY -> {
             val history by app.library.history.collectAsState()
             Songs(
-                shelf, history, player, onBack, "No history yet", "Songs you play show up here.",
+                shelf.label, history, player, onBack, "No history yet", "Songs you play show up here.",
                 button = { if (history.isNotEmpty()) Pill("Clear", label = "Clear history") { app.library.clearHistory() } },
             )
         }
         Shelf.DOWNLOADS -> {
             val downloaded by app.downloads.tracks.collectAsState()
             Songs(
-                shelf, downloaded, player, onBack, "No downloads yet", "Use ⋯ → Download on any song to keep it on this phone.",
+                shelf.label, downloaded, player, onBack, "No downloads yet", "Use ⋯ → Download on any song to keep it on this phone.",
                 note = "${songCount(downloaded.size)} · ${formatBytes(app.downloads.totalBytes)} on this phone",
             )
         }
-        Shelf.PHONE -> PhoneSongs(player, onBack)
+        Shelf.PHONE -> PhoneSongs(player, openFolder, onBack)
     }
 }
 
 /** A page with nothing but songs. [above] goes between its name and the songs. */
 @Composable
-private fun Songs(
-    shelf: Shelf, tracks: List<Track>, player: PlayerConnection, onBack: () -> Unit, emptyTitle: String, emptyBody: String,
+internal fun Songs(
+    title: String, tracks: List<Track>, player: PlayerConnection, onBack: () -> Unit, emptyTitle: String, emptyBody: String,
     note: String = songCount(tracks.size), button: @Composable () -> Unit = {}, above: LazyListScope.() -> Unit = {},
 ) = Page {
-    item { PageHeader(shelf.label, onBack, button) }
+    item { PageHeader(title, onBack, button) }
     above()
     if (tracks.isEmpty()) item { EmptyState(emptyTitle, emptyBody, Modifier.fillParentMaxHeight(0.6f)) }
     else {
@@ -236,52 +225,6 @@ private fun Songs(
         }
         itemsIndexed(tracks, key = { i, t -> "$i-${t.key}" }) { i, track -> TrackRow(track, player) { player.play(tracks, i) } }
     }
-}
-
-@Composable
-private fun PhoneSongs(player: PlayerConnection, onBack: () -> Unit) {
-    val phone = rememberPhoneMusic()
-    val all = phone.tracks
-    var chosen by rememberSaveable { mutableStateOf<String?>(null) }
-    if (!phone.allowed || all == null) return Page {
-        item { PageHeader(Shelf.PHONE.label, onBack) }
-        item {
-            if (phone.allowed) Box(Modifier.fillParentMaxHeight(0.6f).fillMaxWidth(), Alignment.Center) { CircularProgressIndicator(color = LocalAccent.current) }
-            else EmptyState("Music on this phone", "Let Sigil read your music files to play them here, offline.", Modifier.fillParentMaxHeight(0.6f)) {
-                Pill("Allow access", Modifier.padding(top = 14.dp), main = true, onClick = phone.ask)
-            }
-        }
-    }
-    val formats = all.groupingBy { it.format ?: "Audio" }.eachCount().entries.sortedByDescending { it.value }
-    val format = chosen?.takeIf { c -> formats.any { it.key == c } } // its last song may be gone by now
-    val shown = if (format == null) all else all.filter { (it.format ?: "Audio") == format }
-    Songs(
-        Shelf.PHONE, shown, player, onBack, "No music files found", "Songs saved on the phone (MP3, M4A, FLAC…) show up here.",
-        note = songCount(shown.size) + if (format != null) " in $format" else " on this phone",
-    ) {
-        if (formats.size > 1) item {
-            LazyRow(Modifier.selectableGroup().padding(top = 4.dp), contentPadding = PaddingValues(horizontal = PageSide), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item { ChoiceChip("All formats", format == null) { chosen = null } }
-                items(formats) { (name, songs) -> ChoiceChip("$name · $songs", name == format) { chosen = name } }
-            }
-        }
-    }
-}
-
-private class PhoneMusic(val allowed: Boolean, val tracks: List<Track>?, val ask: () -> Unit)
-
-/** What the last look through the phone found. It's shown until the next one is done. */
-private var onThisPhone by mutableStateOf<List<Track>?>(null)
-
-/** The music files on this phone, once Sigil may read them. */
-@Composable
-private fun rememberPhoneMusic(): PhoneMusic {
-    val context = LocalContext.current
-    val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
-    var allowed by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED) }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
-    LaunchedEffect(allowed) { if (allowed) onThisPhone = runCatching { LocalMusic.scan(context) }.getOrDefault(emptyList()) }
-    return PhoneMusic(allowed, onThisPhone) { ask.launch(permission) }
 }
 
 // ───────────────────────── a playlist ─────────────────────────

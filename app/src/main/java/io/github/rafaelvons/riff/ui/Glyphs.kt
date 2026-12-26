@@ -64,6 +64,7 @@ object Glyphs {
     val Refresh = glyph("Refresh", "M20 12a8 8 0 1 1-2.5-5.8M20 3.5v4h-4")
     val Link = glyph("Link", "M10 14a4 4 0 0 0 5.7 0l3.6-3.6a4 4 0 0 0-5.7-5.7L12.5 5.8M14 10a4 4 0 0 0-5.7 0l-3.6 3.6a4 4 0 0 0 5.7 5.7l1.1-1.1")
     val Download = glyph("Download", "M12 4v11M7.5 11 12 15.5 16.5 11M5 20h14")
+    val Folder = glyph("Folder", "M3.5 8A2.5 2.5 0 0 1 6 5.5h3.1l2.4 2.5H18a2.5 2.5 0 0 1 2.5 2.5V16.5A2.5 2.5 0 0 1 18 19H6a2.5 2.5 0 0 1-2.5-2.5z")
     val Phone = glyph("Phone", "M8.5 3h7A2.5 2.5 0 0 1 18 5.5v13a2.5 2.5 0 0 1-2.5 2.5h-7A2.5 2.5 0 0 1 6 18.5v-13A2.5 2.5 0 0 1 8.5 3zM11 17.5h2")
     val History = glyph("History", "M12 7.5V12l3 2M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4")
 

@@ -15,8 +15,10 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import io.github.rafaelvons.riff.SigilApp
 import io.github.rafaelvons.riff.data.Track
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -62,39 +64,84 @@ class PlayerConnection(
 
     init {
         scope.launch {
-            val c = MediaController.Builder(context, token).buildAsync().await()
+            val c = try {
+                MediaController.Builder(context, token).buildAsync().await()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = "The player couldn't start. Close Sigil and open it again."
+                return@launch
+            }
             controller = c
             c.addListener(listener)
+            syncQueue(c)
             syncAll(c)
+        }
+    }
+
+    /** The screen can be seen. The time only moves while it can. */
+    var visible = true
+        set(value) {
+            field = value
+            controller?.let { syncTime(it); keepTime() }
+        }
+
+    private var clock: Job? = null
+
+    private fun keepTime() {
+        val on = visible && (isPlaying || isLoading)
+        if (on == (clock?.isActive == true)) return
+        clock?.cancel()
+        clock = if (!on) null else scope.launch {
             while (isActive) {
-                controller?.let { if (it.isPlaying || isLoading) syncTime(it) }
+                controller?.let(::syncTime)
                 delay(250)
             }
         }
     }
 
     private val listener = object : Player.Listener {
-        override fun onEvents(player: Player, events: Player.Events) = syncAll(player)
+        override fun onEvents(player: Player, events: Player.Events) {
+            if (events.containsAny(Player.EVENT_TIMELINE_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED)) syncQueue(player)
+            syncAll(player)
+        }
 
         override fun onPlayerError(e: PlaybackException) {
-            error = "Couldn't play this track."
-            val track = current ?: return
-            if (!track.isStreaming || SigilApp.instance.downloads.isDownloaded(track)) {
-                error = "This file couldn't be played."
-                return
-            }
-            val backend = SigilApp.instance.backend() ?: return
             scope.launch {
+                delay(300)
+                // Usually Recovery is already playing it again, or the next song.
+                if (controller?.playerError == null) return@launch
+                val track = current ?: return@launch
+                if (!track.isStreaming) {
+                    error = "This file couldn't be played."
+                    return@launch
+                }
+                error = "Couldn't play this track."
+                val backend = SigilApp.instance.backend() ?: return@launch
                 val reason = backend.diagnose(track)
                 if (current?.key == track.key) error = reason
             }
         }
     }
 
-    private fun syncAll(p: Player) {
+    /** The songs of the queue, by how they travel (see [packedTrack]), so each is unpacked once. */
+    private var unpacked = HashMap<String, Track>()
+
+    private fun syncQueue(p: Player) {
+        val before = unpacked
+        val now = HashMap<String, Track>()
+        fun read(i: Int): Track? {
+            val packed = p.getMediaItemAt(i).packedTrack ?: return null
+            return now[packed] ?: (before[packed] ?: unpackTrack(packed))?.also { now[packed] = it }
+        }
+        if (p.currentMediaItemIndex in 0 until p.mediaItemCount) read(p.currentMediaItemIndex)
         upNext = p.currentTimeline.upcoming(p.currentMediaItemIndex, p.shuffleModeEnabled)
-            .mapNotNull { i -> p.getMediaItemAt(i).toTrack()?.let { QueuedTrack(i, it) } }
-        val now = p.currentMediaItem?.toTrack()
+            .mapNotNull { i -> read(i)?.let { QueuedTrack(i, it) } }.toList()
+        unpacked = now
+    }
+
+    private fun syncAll(p: Player) {
+        val now = p.currentMediaItem?.let { item -> item.packedTrack?.let { unpacked[it] ?: unpackTrack(it) } }
         if (now?.key != current?.key) error = null
         current = now
         isPlaying = p.isPlaying
@@ -103,6 +150,7 @@ class PlayerConnection(
         audioFormat = describeAudio(p, now)
         repeatMode = p.repeatMode
         syncTime(p)
+        keepTime()
     }
 
     private fun describeAudio(p: Player, track: Track?): String? {
@@ -190,6 +238,7 @@ class PlayerConnection(
     fun toggle() {
         val c = controller ?: return
         if (c.isPlaying) c.pause() else {
+            error = null
             if (c.playbackState == Player.STATE_IDLE) c.prepare()
             c.play()
         }

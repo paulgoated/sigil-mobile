@@ -5,13 +5,14 @@ package io.github.rafaelvons.riff.playback
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
+import android.net.ConnectivityManager
 import android.os.Bundle
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
@@ -28,6 +29,7 @@ import io.github.rafaelvons.riff.SigilApp
 import io.github.rafaelvons.riff.data.LocalMusic
 import io.github.rafaelvons.riff.data.Source
 import io.github.rafaelvons.riff.data.Track
+import io.github.rafaelvons.riff.ui.Ui
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -45,6 +47,10 @@ class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var radioJob: Job? = null
+    private var fadeJob: Job? = null
+    /** Saving the library takes a while when it's big, so not on the main thread, and one song after the other. */
+    private val saving = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+    private lateinit var recovery: Recovery
     /** Another queue is on its way, which shuffle has to start at the chosen song. */
     private var newQueue = false
     private val app get() = SigilApp.instance
@@ -62,17 +68,32 @@ class PlaybackService : MediaSessionService() {
                 .build()
         }
         val player = ExoPlayer.Builder(this, renderers)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(Streams.factory(this)))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(Streams.factory(this)).setLoadErrorHandlingPolicy(Streams.retries))
             .setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
                 /* handleAudioFocus = */ true,
             )
+            // Starts after a moment of sound. Then it loads far ahead in one go, so the radio can rest in between.
+            .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(50_000, 120_000, 800, 2_000).build())
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
         player.setShuffleOrder(PlayOrder())
         player.addListener(queueKeeper(player))
-        startFader(player)
+        recovery = Recovery(
+            player, ::isOnline,
+            onPhone = { app.downloads.fileFor(it) != null || Streams.whole(app.streamCache, it) != null },
+            forget = { track, damaged ->
+                app.device.forget(track.source.wire, track.id)
+                if (damaged) {
+                    app.downloads.markDamaged(track)
+                    Streams.forget(app.streamCache, track)
+                }
+            },
+            say = Ui::say,
+        )
+        player.addListener(recovery)
+        player.addListener(fader(player))
 
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java),
@@ -84,12 +105,11 @@ class PlaybackService : MediaSessionService() {
             .build()
     }
 
-    /** Downloaded copy first, then the phone's own file, then the stream. */
-    private fun uriFor(track: Track): String? {
-        app.downloads.fileFor(track)?.let { return Uri.fromFile(it).toString() }
-        if (track.source == Source.LOCAL) return LocalMusic.contentUri(track.id)
-        return app.backend()?.streamUri(track)
-    }
+    private fun isOnline(): Boolean = getSystemService(ConnectivityManager::class.java)?.activeNetwork != null
+
+    /** The phone's own file, or an address that is looked up when the song is opened (see [SongResolver]). */
+    private fun uriFor(track: Track): String =
+        if (track.source == Source.LOCAL) LocalMusic.contentUri(track.id) else Streams.uri(track)
 
     /** Items from the UI only carry metadata; attach the stream address here. */
     private inner class ResolveStreams : MediaSession.Callback {
@@ -112,6 +132,7 @@ class PlaybackService : MediaSessionService() {
             mediaItems: MutableList<MediaItem>, startIndex: Int, startPositionMs: Long,
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
             newQueue = true
+            recovery.reset()
             return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
         }
 
@@ -126,7 +147,8 @@ class PlaybackService : MediaSessionService() {
 
     private fun resolve(item: MediaItem): MediaItem {
         val track = item.toTrack() ?: trackFromId(item.mediaId)
-        val uri = track?.let(::uriFor) ?: return item
+        // An item without an address would crash the player; this one is an error it can skip.
+        val uri = track?.let(::uriFor) ?: "riff://unknown"
         return item.buildUpon().setUri(uri).build()
     }
 
@@ -139,9 +161,9 @@ class PlaybackService : MediaSessionService() {
     /** History, prefetching the next song, and autoplay radio when the queue runs low. */
     private fun queueKeeper(player: ExoPlayer) = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            mediaItem?.toTrack()?.let { app.library.recordPlay(it) }
+            mediaItem?.toTrack()?.let { saving.launch { app.library.recordPlay(it) } }
             val backend = app.backend() ?: return
-            val upcoming = player.currentTimeline.upcoming(player.currentMediaItemIndex, player.shuffleModeEnabled)
+            val upcoming = player.currentTimeline.upcoming(player.currentMediaItemIndex, player.shuffleModeEnabled).take(2).toList()
             upcoming.firstOrNull()?.let { player.getMediaItemAt(it).toTrack() }
                 ?.takeIf { it.isStreaming && !app.downloads.isDownloaded(it) }
                 ?.let(backend::prefetch)
@@ -170,10 +192,7 @@ class PlaybackService : MediaSessionService() {
             val known = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }.toSet()
             val fresh = more.filter { it.key !in known }
             if (fresh.isEmpty()) return@launch
-            player.addMediaItems(fresh.map { t ->
-                val item = t.toMediaItem()
-                uriFor(t)?.let { item.buildUpon().setUri(it).build() } ?: item
-            })
+            player.addMediaItems(fresh.map { it.toMediaItem().buildUpon().setUri(uriFor(it)).build() })
             if (player.playbackState == Player.STATE_ENDED) {
                 player.seekToNextMediaItem()
                 player.play()
@@ -185,23 +204,38 @@ class PlaybackService : MediaSessionService() {
      * "Fade between songs": fades the end of a song out and the start of the next one in.
      * One player, so it's a fade rather than a true overlap.
      */
-    private fun startFader(player: ExoPlayer) {
-        scope.launch {
+    private fun fader(player: ExoPlayer) = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) = fade(player)
+
+        /** A jump lands at once at the volume of its place. */
+        override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) = fade(player)
+    }
+
+    /** Runs while music plays, and only looks often near the start and end of a song. */
+    private fun fade(player: ExoPlayer) {
+        fadeJob?.cancel()
+        if (!player.isPlaying) {
+            player.volume = 1f
+            return
+        }
+        fadeJob = scope.launch {
             while (isActive) {
                 val fade = app.settings.crossfade
-                val volume = if (fade <= 0 || !player.isPlaying) 1f else {
+                var wait = 1000L
+                var volume = 1f
+                if (fade > 0) {
                     val pos = player.currentPosition / 1000f
                     val dur = player.duration.takeIf { it != C.TIME_UNSET && it > 0 }?.div(1000f)
                     val fadeIn = (fade / 2f).coerceAtLeast(0.5f)
                     var v = (pos / fadeIn).coerceIn(0f, 1f)
-                    if (dur != null && dur > fade * 3 && player.hasNextMediaItem()) {
-                        v = minOf(v, ((dur - pos) / fade).coerceIn(0f, 1f))
-                    }
+                    val fadesOut = dur != null && dur > fade * 3 && player.hasNextMediaItem()
+                    if (fadesOut) v = minOf(v, ((dur!! - pos) / fade).coerceIn(0f, 1f))
                     // ease so the fade sounds even
-                    v * v * (3 - 2 * v)
+                    volume = v * v * (3 - 2 * v)
+                    if (v < 1f || fadesOut && dur!! - pos < fade + 1.5f) wait = 80
                 }
                 if (kotlin.math.abs(player.volume - volume) > 0.005f) player.volume = volume
-                delay(80)
+                delay(wait)
             }
         }
     }

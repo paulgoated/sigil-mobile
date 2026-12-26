@@ -169,7 +169,8 @@ fn load_leniently(text: &str) -> Store {
     let tracks = |v: &Value| -> Vec<Track> {
         v.as_array().into_iter().flatten()
             .filter_map(|t| Track::deserialize(t).ok())
-            .filter(|t| t.source != Source::Local || t.id.chars().all(|c| c.is_ascii_digit()))
+            // On the phone it's Android's number for the file, or the address of one in an added folder.
+            .filter(|t| t.source != Source::Local || t.id.starts_with("content://") || t.id.chars().all(|c| c.is_ascii_digit()))
             .collect()
     };
     Store {

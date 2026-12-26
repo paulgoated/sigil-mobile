@@ -297,7 +297,7 @@ private fun TopBar(track: Track, withTitle: Boolean, atCover: Boolean, onBack: (
             FavoriteButton(track)
             MoreButton(track)
         } else Box(Modifier.weight(1f), Alignment.Center) {
-            val offline = SigilApp.instance.downloads.tracks.collectAsState().value.any { it.key == track.key }
+            val offline = isDownloaded(track)
             Text(
                 if (offline) "${track.source.label} · offline" else track.source.label,
                 Modifier.clip(pill()).background(overCover).padding(horizontal = 13.dp, vertical = 6.dp),
@@ -375,8 +375,7 @@ private fun TitleRow(track: Track, format: String?) {
 @Composable
 private fun FavoriteButton(track: Track) {
     val library = SigilApp.instance.library
-    val favorites by library.favorites.collectAsState()
-    val fav = favorites.any { it.key == track.key }
+    val fav = isFavorite(track)
     RoundButton(
         if (fav) Glyphs.HeartOn else Glyphs.Heart, if (fav) "Remove from favorites" else "Add to favorites",
         color = SigilColors.bone.copy(alpha = if (fav) 0.26f else 0.13f),
@@ -387,10 +386,8 @@ private fun FavoriteButton(track: Track) {
 @Composable
 private fun MoreButton(track: Track) {
     val app = SigilApp.instance
-    val downloaded by app.downloads.tracks.collectAsState()
-    val progress by app.downloads.progress.collectAsState()
-    val p = progress[track.key]
-    val done = downloaded.any { it.key == track.key }
+    val p = downloadProgress(track)
+    val done = isDownloaded(track)
     var menu by remember { mutableStateOf(false) }
     Box(contentAlignment = Alignment.Center) {
         RoundButton(Glyphs.More, if (p != null) "More, downloading" else "More") { menu = true }

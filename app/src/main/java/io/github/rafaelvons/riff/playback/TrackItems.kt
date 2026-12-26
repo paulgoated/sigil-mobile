@@ -24,7 +24,9 @@ fun Track.toMediaItem(): MediaItem {
     return MediaItem.Builder().setMediaId(key).setMediaMetadata(meta).build()
 }
 
-fun MediaItem.toTrack(): Track? =
-    mediaMetadata.extras?.getString(EXTRA_TRACK)?.let {
-        runCatching { CloudClient.json.decodeFromString(Track.serializer(), it) }.getOrNull()
-    }
+fun MediaItem.toTrack(): Track? = packedTrack?.let(::unpackTrack)
+
+/** The song as it travels. Unpacking takes time, which adds up in a long queue. */
+internal val MediaItem.packedTrack: String? get() = mediaMetadata.extras?.getString(EXTRA_TRACK)
+
+internal fun unpackTrack(packed: String): Track? = runCatching { CloudClient.json.decodeFromString(Track.serializer(), packed) }.getOrNull()

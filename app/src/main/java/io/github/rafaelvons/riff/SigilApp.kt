@@ -15,9 +15,12 @@ import io.github.rafaelvons.riff.data.Settings
 import io.github.rafaelvons.riff.data.Updater
 import io.github.rafaelvons.riff.data.Wave
 import io.github.rafaelvons.riff.playback.AudioFx
+import io.github.rafaelvons.riff.playback.Streams
+import androidx.media3.datasource.cache.Cache
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class SigilApp : Application(), SingletonImageLoader.Factory {
     lateinit var settings: Settings
         private set
@@ -42,6 +45,9 @@ class SigilApp : Application(), SingletonImageLoader.Factory {
 
     /** On-phone search and streaming (NewPipe Extractor). */
     val device: DeviceBackend by lazy { DeviceBackend(http) }
+
+    /** Streams heard lately. Null when the phone can't keep them. */
+    val streamCache: Cache? by lazy { Streams.openCache(this) }
 
     /** The phone by default; the cloud server only when it's switched on in Settings. */
     fun backend(): Backend? = if (settings.useServer) CloudClient.from(settings, http) else device

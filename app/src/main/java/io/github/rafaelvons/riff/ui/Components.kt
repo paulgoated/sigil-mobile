@@ -67,6 +67,9 @@ import io.github.rafaelvons.riff.SigilApp
 import io.github.rafaelvons.riff.data.Track
 import io.github.rafaelvons.riff.data.formatClock
 import io.github.rafaelvons.riff.playback.PlayerConnection
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 /** How far pages stay from the sides of the screen. */
 val PageSide = 20.dp
@@ -193,6 +196,25 @@ fun PlayShuffle(tracks: List<Track>, player: PlayerConnection, modifier: Modifie
 
 // ───────────────────────── songs ─────────────────────────
 
+// Each looks at one song alone, so a list isn't drawn again when something happens to another song.
+
+@Composable
+fun isFavorite(track: Track): Boolean = has(SigilApp.instance.library.favoriteKeys, track)
+
+@Composable
+fun isDownloaded(track: Track): Boolean = has(SigilApp.instance.downloads.keys, track)
+
+@Composable
+private fun has(keys: StateFlow<Set<String>>, track: Track): Boolean =
+    remember(keys, track.key) { keys.map { track.key in it }.distinctUntilChanged() }.collectAsState(track.key in keys.value).value
+
+/** 0..1 while the song downloads. */
+@Composable
+fun downloadProgress(track: Track): Float? {
+    val progress = SigilApp.instance.downloads.progress
+    return remember(track.key) { progress.map { it[track.key] }.distinctUntilChanged() }.collectAsState(progress.value[track.key]).value
+}
+
 /** A song in a list. With a [number] it's one of a short list on Home, without the menu. */
 @Composable
 fun TrackRow(
@@ -206,10 +228,9 @@ fun TrackRow(
 ) {
     val accent = LocalAccent.current
     val app = SigilApp.instance
-    val favorites by app.library.favorites.collectAsState()
-    val downloaded by app.downloads.tracks.collectAsState()
-    val progress by app.downloads.progress.collectAsState()
-    val downloading = progress[track.key]
+    val favorite = isFavorite(track)
+    val downloaded = isDownloaded(track)
+    val downloading = downloadProgress(track)
     val isCurrent = player.current?.key == track.key
 
     Row(
@@ -240,9 +261,9 @@ fun TrackRow(
                 progress = { downloading }, modifier = Modifier.size(16.dp).semantics { contentDescription = "Downloading" },
                 color = accent, strokeWidth = 2.dp, trackColor = SigilColors.line,
             )
-            downloaded.any { it.key == track.key } -> Icon(Icons.Rounded.DownloadDone, "Downloaded", tint = SigilColors.fog, modifier = Modifier.size(16.dp))
+            downloaded -> Icon(Icons.Rounded.DownloadDone, "Downloaded", tint = SigilColors.fog, modifier = Modifier.size(16.dp))
         }
-        if (favorites.any { it.key == track.key }) Icon(Glyphs.HeartOn, "Favorite", tint = SigilColors.fog, modifier = Modifier.padding(start = 6.dp).size(13.dp))
+        if (favorite) Icon(Glyphs.HeartOn, "Favorite", tint = SigilColors.fog, modifier = Modifier.padding(start = 6.dp).size(13.dp))
         if (number == null) TrackMenu(track, player, removeLabel = removeLabel, onRemove = onRemove)
     }
 }
@@ -259,12 +280,9 @@ fun TrackMenu(
     onRemove: (() -> Unit)? = null,
 ) {
     val app = SigilApp.instance
-    val favorites by app.library.favorites.collectAsState()
-    val downloaded by app.downloads.tracks.collectAsState()
-    val progress by app.downloads.progress.collectAsState()
-    val isFav = favorites.any { it.key == track.key }
-    val isDownloaded = downloaded.any { it.key == track.key }
-    val downloading = track.key in progress
+    val isFav = isFavorite(track)
+    val isDownloaded = isDownloaded(track)
+    val downloading = downloadProgress(track) != null
     var menu by remember { mutableStateOf(false) }
 
     @Composable
