@@ -92,8 +92,7 @@ fun LyricsPoster(
 ) {
     val look = LocalLook.current
     val library = SigilApp.instance.library
-    val favorites by library.favorites.collectAsState()
-    val fav = favorites.any { it.key == track.key }
+    val fav = isFavorite(track)
     val paper = remember(tone, look.dark) {
         fun shade(dark: Float, light: Float) = tone.at(if (look.dark) dark else light)
         Brush.verticalGradient(0.3f to shade(0.045f, 0.62f), 0.65f to shade(0.022f, 0.7f), 1f to shade(0.008f, 0.8f))

@@ -39,11 +39,11 @@ class PlayOrder(private val order: List<Int> = emptyList()) : ShuffleOrder {
 }
 
 /** Queue positions of the songs after [current], in the order they'll play. Leaves out repeats. */
-fun Timeline.upcoming(current: Int, shuffle: Boolean): List<Int> {
-    if (current !in 0 until windowCount) return emptyList()
+fun Timeline.upcoming(current: Int, shuffle: Boolean): Sequence<Int> {
+    if (current !in 0 until windowCount) return emptySequence()
     return generateSequence(current) { i ->
         getNextWindowIndex(i, Player.REPEAT_MODE_OFF, shuffle).takeIf { it != C.INDEX_UNSET }
-    }.drop(1).toList()
+    }.drop(1)
 }
 
 /** Mixes the queue again with the current song first, so every other song is still to come. */

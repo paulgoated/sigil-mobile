@@ -60,6 +60,8 @@ import io.github.rafaelvons.riff.ui.AmbientGlow
 import io.github.rafaelvons.riff.ui.AppearanceScreen
 import io.github.rafaelvons.riff.ui.BottomBars
 import io.github.rafaelvons.riff.ui.DownloadMessages
+import io.github.rafaelvons.riff.ui.FolderPage
+import io.github.rafaelvons.riff.ui.FolderScreen
 import io.github.rafaelvons.riff.ui.HomeScreen
 import io.github.rafaelvons.riff.ui.LibraryScreen
 import io.github.rafaelvons.riff.ui.LocalBottomInset
@@ -95,6 +97,16 @@ class MainActivity : ComponentActivity() {
         setContent { SigilRoot(player) }
     }
 
+    override fun onStart() {
+        super.onStart()
+        player.visible = true
+    }
+
+    override fun onStop() {
+        player.visible = false
+        super.onStop()
+    }
+
     override fun onDestroy() {
         player.release()
         super.onDestroy()
@@ -109,6 +121,7 @@ private fun SigilRoot(player: PlayerConnection) {
     val context = LocalContext.current
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
     var shelf by rememberSaveable { mutableStateOf<Shelf?>(null) }
+    var folder by rememberSaveable { mutableStateOf<FolderPage?>(null) }
     var showNowPlaying by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(!settings.ready) }
     var showAppearance by rememberSaveable { mutableStateOf(false) }
@@ -133,11 +146,11 @@ private fun SigilRoot(player: PlayerConnection) {
         WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = !isDark
     }
 
-    // What's open: a playlist (by its id), a shelf of the library, or a tab.
-    val page: Any = Ui.openPlaylist ?: shelf.takeIf { tab == Tab.LIBRARY } ?: tab
+    // What's open: a playlist (by its id), a folder or shelf of the library, or a tab.
+    val page: Any = Ui.openPlaylist ?: folder.takeIf { tab == Tab.LIBRARY } ?: shelf.takeIf { tab == Tab.LIBRARY } ?: tab
     val keep = rememberSaveableStateHolder()
     fun closePage() {
-        if (page is String) Ui.openPlaylist = null else shelf = null
+        if (page is String) Ui.openPlaylist = null else if (page is FolderPage) folder = null else shelf = null
         keep.removeState(page) // it opens at its top again
     }
     BackHandler(enabled = page !is Tab) { closePage() }
@@ -185,10 +198,11 @@ private fun SigilRoot(player: PlayerConnection) {
                                 keep.SaveableStateProvider(shown) {
                                     when (shown) {
                                         is String -> PlaylistScreen(shown, player, onBack = ::closePage)
-                                        is Shelf -> ShelfScreen(shown, player, onBack = ::closePage)
+                                        is Shelf -> ShelfScreen(shown, player, openFolder = { folder = it }, onBack = ::closePage)
+                                        is FolderPage -> FolderScreen(shown, player, onBack = ::closePage)
                                         Tab.HOME -> HomeScreen(
                                             player,
-                                            openFavorites = { tab = Tab.LIBRARY; shelf = Shelf.FAVORITES },
+                                            openFavorites = { tab = Tab.LIBRARY; folder = null; shelf = Shelf.FAVORITES },
                                             openSearch = { tab = Tab.SEARCH },
                                             openSettings = { showSettings = true },
                                         )

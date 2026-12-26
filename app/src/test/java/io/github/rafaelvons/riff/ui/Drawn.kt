@@ -7,6 +7,8 @@ import android.graphics.RenderNode
 import android.hardware.HardwareBuffer
 import android.media.ImageReader
 import android.view.View
+import org.junit.rules.ExternalResource
+import java.nio.ByteBuffer
 
 /** Draws a view like a phone does, with blur and other effects that a plain Canvas doesn't have. */
 internal fun drawn(view: View): Bitmap = ImageReader.newInstance(
@@ -30,4 +32,13 @@ internal fun drawn(view: View): Bitmap = ImageReader.newInstance(
     renderer.destroy()
     node.discardDisplayList()
     out
+}
+
+/**
+ * For tests that draw. Robolectric's native code looks up Java's buffer classes at their first use, and that isn't
+ * safe on two threads at once (JniConstants keeps the caller's JNIEnv in a global): it takes the whole test process
+ * down. So use them once here, before covers load in the background.
+ */
+class NativeDrawing : ExternalResource() {
+    override fun before() = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).copyPixelsFromBuffer(ByteBuffer.allocateDirect(4))
 }

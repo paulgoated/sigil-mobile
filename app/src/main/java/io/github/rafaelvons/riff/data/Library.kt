@@ -39,12 +39,16 @@ class Library(context: Context) {
     val playlists: StateFlow<List<Playlist>> = _playlists.asStateFlow()
     val wave: StateFlow<List<Track>> = _wave.asStateFlow()
 
+    private val _favoriteKeys = MutableStateFlow<Set<String>>(emptySet())
+    /** The keys of the favorites, to look one up quickly. */
+    val favoriteKeys: StateFlow<Set<String>> = _favoriteKeys.asStateFlow()
+
     init { change("all") }
 
     @Synchronized
     private fun change(name: String, vararg args: Pair<String, JsonElement>): Changed {
         val c = CloudClient.json.decodeFromJsonElement<Changed>(Core.askLibrary(library, name, JsonObject(args.toMap())))
-        c.favorites?.let { _favorites.value = it }
+        c.favorites?.let { f -> _favorites.value = f; _favoriteKeys.value = f.mapTo(HashSet()) { it.key } }
         c.history?.let { _history.value = it }
         c.playlists?.let { _playlists.value = it }
         c.wave?.let { _wave.value = it }

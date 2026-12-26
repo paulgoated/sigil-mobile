@@ -14,7 +14,7 @@ import org.schabi.newpipe.extractor.services.youtube.YoutubeParsingHelper
 import java.io.IOException
 
 /**
- * Turns riff://source/id into the real stream request, following the rules YouTube's
+ * Turns the address of a stream into the real request, following the rules YouTube's
  * streaming servers expect (the same ones the NewPipe app uses): POST with a tiny body,
  * the client's User-Agent, and web headers for web-client URLs.
  */
@@ -22,13 +22,9 @@ object YoutubeStreams {
     private val POST_BODY = byteArrayOf(0x78, 0)
     private const val YOUTUBE = "https://www.youtube.com"
 
-    fun resolve(spec: DataSpec, device: DeviceBackend): DataSpec {
-        if (spec.uri.scheme != "riff") return spec
-        val source = spec.uri.host ?: throw IOException("Bad track address")
-        val id = spec.uri.path?.trimStart('/') ?: throw IOException("Bad track address")
-        val r = device.resolveBlocking(source, id)
+    fun request(spec: DataSpec, r: DeviceBackend.Resolved): DataSpec {
         val headers = HashMap(spec.httpRequestHeaders)
-        // The riff:// request travels along, so a refused address can be replaced (see renew).
+        // The riff:// request travels along, so a refused address can be replaced (see SongResolver.renew).
         val builder = spec.buildUpon().setUri(Uri.parse(r.url)).setCustomData(spec)
         if (r.youtube) {
             headers["User-Agent"] = if (YoutubeParsingHelper.isVisionOsStreamingUrl(r.url))
@@ -45,18 +41,6 @@ object YoutubeStreams {
             headers["User-Agent"] = NewPipeDownloader.USER_AGENT
         }
         return builder.setHttpRequestHeaders(headers).build()
-    }
-
-    /**
-     * The same song from a new YouTube session. Null when it now comes as another file (a changed
-     * quality setting, say), because that can't be continued from the middle.
-     */
-    fun renew(refused: DataSpec, device: DeviceBackend): DataSpec? {
-        val song = refused.customData as? DataSpec ?: return null
-        device.forget(song.uri.host.orEmpty(), song.uri.path.orEmpty().trimStart('/'))
-        return resolve(song, device).takeIf { fresh ->
-            listOf("itag", "clen", "lmt").all { fresh.uri.getQueryParameter(it) == refused.uri.getQueryParameter(it) }
-        }
     }
 }
 

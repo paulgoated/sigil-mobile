@@ -70,7 +70,8 @@ class NowPlayingLayoutTest {
         }
     }
 
-    @get:Rule val rules: RuleChain = RuleChain.outerRule(screen).around(compose)
+    @get:Rule(order = 0) val drawing = NativeDrawing()
+    @get:Rule(order = 1) val rules: RuleChain = RuleChain.outerRule(screen).around(compose)
 
     private lateinit var service: ServiceController<PlaybackService>
     private lateinit var player: PlayerConnection

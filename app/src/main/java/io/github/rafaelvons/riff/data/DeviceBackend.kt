@@ -1,18 +1,25 @@
 package io.github.rafaelvons.riff.data
 
 import android.util.Base64
+import android.util.LruCache
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import io.github.rafaelvons.riff.SigilApp
+import io.github.rafaelvons.riff.playback.Streams
 import okhttp3.OkHttpClient
 import org.schabi.newpipe.extractor.MediaFormat
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.Page
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.StreamingService
+import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException
 import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
 import org.schabi.newpipe.extractor.localization.ContentCountry
 import org.schabi.newpipe.extractor.localization.Localization
@@ -27,7 +34,9 @@ import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import org.schabi.newpipe.extractor.stream.StreamType
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 
 /**
  * Everything on the phone, no server: NewPipe Extractor searches YouTube / YT Music /
@@ -40,14 +49,18 @@ class DeviceBackend(http: OkHttpClient) : Backend {
     /** A playable stream URL. [youtube] means it needs YouTube's request rules (see YoutubeStreams). */
     data class Resolved(val url: String, val youtube: Boolean, val expiresAt: Long, val kbps: Int = 0, val codec: String = "")
 
-    private val streams = ConcurrentHashMap<String, Resolved>()
-    private val relatedSeeds = ConcurrentHashMap<String, List<StreamInfoItem>>()
+    private val streams = LruCache<String, Resolved>(300)
+    private val relatedSeeds = LruCache<String, List<StreamInfoItem>>(40)
+    /** Songs being looked up right now. */
+    private val lookups = ConcurrentHashMap<String, Deferred<Resolved>>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     init {
         synchronized(DeviceBackend::class.java) {
             if (!initialized) {
-                NewPipe.init(NewPipeDownloader(http), Localization("en", "US"), ContentCountry("ID"))
+                // YouTube answers fast or not at all; the app's own client waits minutes for the cloud server.
+                val quick = http.newBuilder().readTimeout(20, TimeUnit.SECONDS).build()
+                NewPipe.init(NewPipeDownloader(quick), Localization("en", "US"), ContentCountry("ID"))
                 initialized = true
             }
         }
@@ -113,38 +126,49 @@ class DeviceBackend(http: OkHttpClient) : Backend {
 
     // ───────────────────────── streams ─────────────────────────
 
-    override fun streamUri(track: Track): String = "riff://${track.source.wire}/${track.id}"
+    override fun streamUri(track: Track): String = Streams.uri(track)
 
     /** Forget picked streams so the next play uses the new quality setting. */
-    fun clearStreams() = streams.clear()
+    fun clearStreams() = streams.evictAll()
 
     override fun prefetch(track: Track) {
         scope.launch { runCatching { resolveBlocking(track.source.wire, track.id) } }
     }
 
-    /** Blocking; called on ExoPlayer's loading thread when a riff:// item is opened. */
-    fun resolveBlocking(sourceWire: String, id: String): Resolved {
-        val quality = SigilApp.instance.settings.streamQuality
+    /**
+     * Blocking; called on ExoPlayer's loading thread when a song is opened. A song that is already being looked
+     * up isn't looked up twice, and skipping past it doesn't throw away the answer.
+     */
+    fun resolveBlocking(sourceWire: String, id: String, quality: String = SigilApp.instance.settings.streamQuality): Resolved {
         val key = "$sourceWire:$id:$quality"
         streams[key]?.takeIf { it.expiresAt > System.currentTimeMillis() }?.let { return it }
-        val source = Source.fromWire(sourceWire) ?: throw IOException("Unknown source $sourceWire")
+        val mine = scope.async(start = CoroutineStart.LAZY) { lookUp(sourceWire, id, quality).also { streams.put(key, it) } }
+        val lookup = lookups.putIfAbsent(key, mine) ?: mine.also { it.invokeOnCompletion { lookups.remove(key, mine) } }
+        if (lookup !== mine) mine.cancel()
+        return try {
+            runBlocking { lookup.await() }
+        } catch (e: InterruptedException) {
+            throw InterruptedIOException()
+        }
+    }
+
+    private fun lookUp(sourceWire: String, id: String, quality: String): Resolved {
+        val source = Source.fromWire(sourceWire) ?: throw Unplayable("Unknown source $sourceWire")
         val info = friendly { StreamInfo.getInfo(serviceFor(source), pageUrl(source, id)) }
-        relatedSeeds["$sourceWire:$id"] = info.relatedItems.filterIsInstance<StreamInfoItem>()
-        val best = pickAudio(info.audioStreams, quality) ?: throw IOException(
+        relatedSeeds.put("$sourceWire:$id", info.relatedItems.filterIsInstance<StreamInfoItem>())
+        val best = pickAudio(info.audioStreams, quality) ?: throw Unplayable(
             if (source == Source.SC) "This SoundCloud track only streams in a format Sigil can't play on the phone."
             else "No playable audio stream was found for this song."
         )
         // YouTube stream URLs live about 6 hours; refresh well before that.
-        val resolved = Resolved(
+        return Resolved(
             best.content, source != Source.SC, System.currentTimeMillis() + 4 * 60 * 60 * 1000L,
             kbps = kbps(best), codec = codecName(best),
         )
-        streams[key] = resolved
-        return resolved
     }
 
     fun forget(sourceWire: String, id: String) {
-        streams.keys.removeAll { it.startsWith("$sourceWire:$id:") }
+        streams.snapshot().keys.filter { it.startsWith("$sourceWire:$id:") }.forEach(streams::remove)
     }
 
     /** What the current quality setting picked for this song, if it's been looked up. */
@@ -225,8 +249,12 @@ class DeviceBackend(http: OkHttpClient) : Backend {
         throw IOException("YouTube is asking this network to prove it isn't a bot. Try again in a while.")
     } catch (e: IOException) {
         throw IOException("Can't reach YouTube or SoundCloud. Check the internet connection.")
+    } catch (e: ContentNotAvailableException) {
+        throw Unplayable(e.message ?: "This song isn't available.")
     } catch (e: Exception) {
         throw IOException(e.message ?: "Couldn't load this song.")
+    } catch (e: StackOverflowError) { // YouTube's scripts run in an interpreter; as an Error this would close the app
+        throw IOException("Couldn't load this song.")
     }
 
     companion object {

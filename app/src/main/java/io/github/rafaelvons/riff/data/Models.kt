@@ -2,6 +2,8 @@ package io.github.rafaelvons.riff.data
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
+import java.io.IOException
 
 @Serializable
 enum class Source(val label: String) {
@@ -10,7 +12,7 @@ enum class Source(val label: String) {
     @SerialName("sc") SC("SoundCloud"),
     @SerialName("local") LOCAL("On this phone");
 
-    val wire: String get() = name.lowercase()
+    val wire: String = name.lowercase()
 
     companion object {
         fun fromWire(s: String): Source? = entries.firstOrNull { it.wire == s }
@@ -33,7 +35,7 @@ data class Track(
     val format: String? = null,
 ) {
     /** Unique across sources; [id] alone can collide between YouTube and YT Music. */
-    val key: String get() = "${source.wire}:$id"
+    @Transient val key: String = "${source.wire}:$id"
 
     /** YouTube ids can seed the YT Music radio used for autoplay. */
     val supportsRadio: Boolean get() = source == Source.YT || source == Source.YTM
@@ -55,3 +57,9 @@ data class Playlist(
     val tracks: List<Track> = emptyList(),
     val created: Long = System.currentTimeMillis(),
 )
+
+/** A song that won't play however often it's tried, such as a private video. The message is for people. */
+class Unplayable(message: String) : IOException(message)
+
+/** This error and what caused it. */
+fun Throwable.causes(): Sequence<Throwable> = generateSequence(this) { it.cause }.take(10)

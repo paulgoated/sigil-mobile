@@ -111,6 +111,8 @@ tasks.withType<Test>().configureEach {
     forkEvery = 1
     maxParallelForks = 2
     systemProperty("java.library.path", rootProject.file("core/target/release").path)
+    // When a test takes its whole process down, there is no report: this tells which one it was.
+    testLogging { events("started", "failed") }
 }
 
 dependencies {

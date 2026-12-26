@@ -170,10 +170,11 @@ fn opens_files_from_the_kotlin_app() {
 fn skips_only_the_songs_it_does_not_know() {
     let file = folder().join("library.json");
     std::fs::write(&file, r#"{"favorites":[{"id":"x","source":"tape","title":"T","artist":"A"},
-        {"id":"12","source":"local","title":"T","artist":"A"},{"id":"C:\\a.mp3","source":"local","title":"T","artist":"A"}],
+        {"id":"12","source":"local","title":"T","artist":"A"},{"id":"C:\\a.mp3","source":"local","title":"T","artist":"A"},
+        {"id":"content://a/tree/b","source":"local","title":"T","artist":"A"}],
         "playlists":[{"id":"p","tracks":[{"id":"y","source":"sc","title":"T","artist":"A"}]}]}"#).unwrap();
     let lib = Library::open(&file);
-    assert_eq!(lib.favorites().iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["12"]);
+    assert_eq!(lib.favorites().iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["12", "content://a/tree/b"]);
     assert_eq!((lib.playlists()[0].name.as_str(), lib.playlists()[0].tracks.len()), ("Playlist", 1));
 }
 

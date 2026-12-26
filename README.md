@@ -4,7 +4,7 @@
 
 > Pemutar musik untuk Android. Versi PC: [Sigil](https://github.com/paulgoated/sigil).
 
-- YT Music, YouTube, dan SoundCloud langsung dari HP, plus file musik di HP.
+- YT Music, YouTube, dan SoundCloud langsung dari HP, plus file musik di HP, per lagu atau per folder.
 - Playlist, impor dari link, favorit, riwayat, dan radio otomatis.
 - Lirik sinkron dengan terjemahan, equalizer, dan unduhan offline.
 
