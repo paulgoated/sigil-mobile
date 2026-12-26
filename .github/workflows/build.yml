@@ -44,6 +44,21 @@ jobs:
       - name: Test the Rust core
         run: cargo test --locked --workspace --manifest-path core/Cargo.toml
 
+      # Saved right away, so it's there next time even when the tests fail.
+      - uses: actions/cache/restore@v4
+        id: robolectric
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('ci/robolectric.sh') }}
+      - name: Fetch Android for the unit tests
+        timeout-minutes: 15
+        run: bash ci/robolectric.sh
+      - uses: actions/cache/save@v4
+        if: steps.robolectric.outputs.cache-hit != 'true'
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: ${{ steps.robolectric.outputs.cache-primary-key }}
+
       - name: Prepare the release key
         if: env.PUBLISH == 'true'
         env:
