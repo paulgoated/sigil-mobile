@@ -1,8 +1,9 @@
 package io.github.rafaelvons.riff.ui
 
-import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,12 +22,19 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.State
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,19 +43,18 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
-import androidx.palette.graphics.Palette
 import io.github.rafaelvons.riff.BuildConfig
 import io.github.rafaelvons.riff.SigilApp
 import io.github.rafaelvons.riff.data.Appearance
@@ -55,7 +62,6 @@ import io.github.rafaelvons.riff.data.CloudClient
 import io.github.rafaelvons.riff.data.Source
 import io.github.rafaelvons.riff.data.Translator
 import io.github.rafaelvons.riff.data.Updater
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -74,13 +80,13 @@ fun SettingsPage(title: String, onClose: () -> Unit, button: @Composable () -> U
     FullPage(onClose) {
         Column(
             Modifier.fillMaxSize().background(SigilColors.base).windowInsetsPadding(WindowInsets.safeDrawing).verticalScroll(rememberScrollState())
-                .padding(top = 2.dp, bottom = 40.dp),
+                .padding(start = PageSide, end = PageSide, top = 6.dp, bottom = 40.dp),
         ) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                RoundButton(Glyphs.Back, "Back", color = if (LocalLook.current.glass) SigilColors.button else Color.Transparent, iconSize = 22.dp, onClick = onClose)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RoundButton(Glyphs.Back, "Back", onClick = onClose)
+                Title(title, 28, Modifier.weight(1f).padding(horizontal = 12.dp))
                 button()
             }
-            Title(title, 34, Modifier.padding(horizontal = PageSide, vertical = 4.dp))
             content()
         }
     }
@@ -88,17 +94,25 @@ fun SettingsPage(title: String, onClose: () -> Unit, button: @Composable () -> U
 
 /** The name of a group of settings. */
 @Composable
-fun SettingsHead(text: String) = Title(text, 18, Modifier.padding(start = PageSide, end = PageSide, top = 26.dp, bottom = 9.dp))
+fun SettingsHead(text: String) = Title(text, 22, Modifier.padding(top = 28.dp, bottom = 6.dp))
 
-/** A group of settings on a card. */
+/** A sheet that slides up from below. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsCard(content: @Composable ColumnScope.() -> Unit) = Card(Modifier.padding(horizontal = CardSide).fillMaxWidth()) {
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), content = content)
+fun Sheet(onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) = ModalBottomSheet(
+    onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+) {
+    // It has a window of its own, whose system buttons would follow the phone's theme instead of Sigil's.
+    val dark = LocalLook.current.dark
+    val view = LocalView.current
+    SideEffect {
+        val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
+        WindowCompat.getInsetsController(window, view).run { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark }
+    }
+    content()
 }
-
-/** The line between two settings. */
-@Composable
-internal fun Between() = HorizontalDivider(color = SigilColors.line)
 
 @Composable
 fun SettingsScreen(openAppearance: () -> Unit, onClose: () -> Unit) {
@@ -114,50 +128,46 @@ fun SettingsScreen(openAppearance: () -> Unit, onClose: () -> Unit) {
 
     SettingsPage("Settings", ::leave) {
         SettingsHead("Playback")
-        SettingsCard {
-            SwitchRow(
-                "Autoplay similar songs",
-                "When the queue ends, keep playing a radio based on the last YouTube or YT Music song.",
-                settings.autoplay,
-            ) { settings.updateAutoplay(it) }
-        }
+        SwitchRow(
+            "Autoplay similar songs",
+            "When the queue ends, keep playing a radio based on the last YouTube or YT Music song.",
+            settings.autoplay,
+        ) { settings.updateAutoplay(it) }
 
         SettingsHead("Audio quality")
-        SettingsCard { QualityChoice(Modifier.padding(vertical = 8.dp)) }
+        QualityChoice()
 
         SettingsHead("Look")
-        SettingsCard {
-            LinkRow(Glyphs.Palette, "Appearance", null, body = "${lookSummary(settings.appearance)}. Theme, colors, background, sizes, corners and looks.") { leave(); openAppearance() }
-        }
-
-        SettingsHead("Lyrics")
-        SettingsCard {
-            WordFillRow("The current line fills in as it's sung.")
-            Between()
-            TranslateRow()
-        }
-
-        SettingsHead("Storage")
-        SettingsCard {
-            val downloads by app.downloads.tracks.collectAsState()
-            Row(Modifier.heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
-                RowIcon(Glyphs.Download)
-                Column {
-                    Text("Downloads", color = SigilColors.bone, fontSize = 16.sp)
+        Card(Modifier.fillMaxWidth().padding(top = 4.dp), radius = 20.dp, onClick = { leave(); openAppearance() }) {
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Appearance", color = SigilColors.bone, fontSize = 16.sp)
                     Text(
-                        if (downloads.isEmpty()) "No downloaded songs." else "${songCount(downloads.size)} downloaded · ${formatBytes(app.downloads.totalBytes)}",
-                        color = SigilColors.fog, fontSize = 13.sp, fontWeight = FontWeight.Normal,
+                        "${lookSummary(settings.appearance)}. Theme, colors, background, sizes, corners and looks.",
+                        color = SigilColors.fog, fontSize = 13.sp,
                     )
                 }
+                Icon(Glyphs.Forward, null, Modifier.size(18.dp), tint = SigilColors.fog)
             }
         }
 
+        SettingsHead("Lyrics")
+        WordFillRow("The current line fills in as it's sung.")
+        TranslateRow()
+
+        SettingsHead("Storage")
+        val downloads by app.downloads.tracks.collectAsState()
+        Text(
+            if (downloads.isEmpty()) "No downloaded songs." else "${songCount(downloads.size)} downloaded · ${formatBytes(app.downloads.totalBytes)}",
+            color = SigilColors.fog, fontSize = 14.sp,
+        )
+
         SettingsHead("Cloud server")
-        SettingsCard { ServerSection(server, token, onServer = { server = it }, onToken = { token = it }) }
+        ServerSection(server, token, onServer = { server = it }, onToken = { token = it })
 
         SettingsHead("About")
-        SettingsCard { AboutSection() }
-        Pill("Done", Modifier.padding(horizontal = CardSide).fillMaxWidth().padding(top = 24.dp), main = true, onClick = ::leave)
+        AboutSection()
+        Pill("Done", Modifier.fillMaxWidth().padding(top = 24.dp), main = true, onClick = ::leave)
     }
 }
 
@@ -175,12 +185,11 @@ private fun ServerSection(server: String, token: String, onServer: (String) -> U
         if (settings.useServer) "Songs are found and fetched by your server."
         else "Off: Sigil finds and plays songs straight from YouTube and SoundCloud on this phone.",
         settings.useServer,
-        icon = Glyphs.Cloud,
     ) { settings.updateUseServer(it); result = null }
     if (!settings.useServer) return
 
     val colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = accent, unfocusedBorderColor = SigilColors.line, cursorColor = accent, focusedLabelColor = accent)
-    Column(Modifier.padding(top = 4.dp, bottom = 10.dp), Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.padding(top = 8.dp), Arrangement.spacedBy(12.dp)) {
         OutlinedTextField(
             value = server, onValueChange = { onServer(it); result = null },
             label = { Text("Server address") },
@@ -188,7 +197,7 @@ private fun ServerSection(server: String, token: String, onServer: (String) -> U
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             colors = colors,
-            shape = rounded(12.dp),
+            shape = rounded(16.dp),
             modifier = Modifier.fillMaxWidth(),
         )
         OutlinedTextField(
@@ -198,10 +207,10 @@ private fun ServerSection(server: String, token: String, onServer: (String) -> U
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             colors = colors,
-            shape = rounded(12.dp),
+            shape = rounded(16.dp),
             modifier = Modifier.fillMaxWidth(),
         )
-        Text("The token is in ~/riff-cloud/.env on the server.", color = SigilColors.fog, fontSize = 13.sp, fontWeight = FontWeight.Normal)
+        Text("The token is in ~/riff-cloud/.env on the server.", color = SigilColors.fog, fontSize = 13.sp)
         Pill(if (testing) "Testing…" else "Test connection", enabled = !testing && server.isNotBlank() && token.isNotBlank()) {
             settings.updateServer(server, token)
             val client = CloudClient.from(settings, app.http)
@@ -231,30 +240,42 @@ internal fun lookSummary(a: Appearance): String {
 }
 
 @Composable
-internal fun WordFillRow(body: String? = null, modifier: Modifier = Modifier, icon: ImageVector? = null) {
+internal fun WordFillRow(body: String? = null, modifier: Modifier = Modifier) {
     val settings = SigilApp.instance.settings
-    SwitchRow("Word-by-word fill", body, settings.karaokeWords, modifier, icon) { settings.updateKaraokeWords(it) }
+    SwitchRow("Word-by-word fill", body, settings.karaokeWords, modifier) { settings.updateKaraokeWords(it) }
 }
 
 /** The language the Translate button on the lyrics translates to. */
 @Composable
-internal fun TranslateRow(modifier: Modifier = Modifier, icon: ImageVector? = null) {
+internal fun TranslateRow(modifier: Modifier = Modifier) {
     val settings = SigilApp.instance.settings
     var menu by remember { mutableStateOf(false) }
     Box {
-        val language = Translator.languages.firstOrNull { it.first == settings.translateTo }?.second ?: settings.translateTo
-        LinkRow(icon, "Translate lyrics to", language, modifier, forward = Glyphs.Down, role = Role.DropdownList) { menu = true }
-        if (menu) Menu(Translator.languages.map { (code, name) -> Item(name, chosen = code == settings.translateTo) { settings.updateTranslateTo(code) } }) { menu = false }
+        Row(
+            Modifier.fillMaxWidth().clickable(role = Role.DropdownList) { menu = true }.then(modifier).heightIn(min = 52.dp),
+            Arrangement.spacedBy(6.dp), Alignment.CenterVertically,
+        ) {
+            Text("Translate lyrics to", Modifier.weight(1f), color = SigilColors.bone, fontSize = 16.sp)
+            Text(Translator.languages.firstOrNull { it.first == settings.translateTo }?.second ?: settings.translateTo, color = SigilColors.fog, fontSize = 15.sp)
+            Icon(Glyphs.Down, null, Modifier.size(16.dp), tint = SigilColors.fog)
+        }
+        Box(Modifier.align(Alignment.BottomEnd)) {
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                Translator.languages.forEach { (code, name) ->
+                    DropdownMenuItem(text = { Text(name) }, onClick = { settings.updateTranslateTo(code); menu = false })
+                }
+            }
+        }
     }
 }
 
 internal fun qualityLabel(quality: String) = when (quality) { "best" -> "High · Opus"; "aac" -> "Standard · AAC"; else -> "Data saver" }
 
 @Composable
-internal fun QualityChoice(modifier: Modifier = Modifier) = Column(modifier) {
+internal fun QualityChoice() {
     val app = SigilApp.instance
     val settings = app.settings
-    PillSwitch(listOf("best", "aac", "saver"), settings.streamQuality, { qualityLabel(it).substringBefore(" · ") }, Modifier.fillMaxWidth()) {
+    PillSwitch(listOf("best", "aac", "saver"), settings.streamQuality, ::qualityLabel, Modifier.padding(top = 4.dp)) {
         settings.updateStreamQuality(it)
         app.device.clearStreams()
     }
@@ -264,7 +285,7 @@ internal fun QualityChoice(modifier: Modifier = Modifier) = Column(modifier) {
             "aac" -> "AAC (M4A) around 128 kbps. Plays everywhere."
             else -> "The smallest stream, around 50–70 kbps. Saves data."
         } + " Applies to streaming and new downloads. YouTube and SoundCloud don't offer lossless (FLAC), so High is the best available. FLAC and other files on your phone play as they are, in Library → On this phone.",
-        Modifier.padding(top = 10.dp), color = SigilColors.fog, fontSize = 13.sp, fontWeight = FontWeight.Normal,
+        Modifier.padding(top = 10.dp), color = SigilColors.fog, fontSize = 13.sp,
     )
 }
 
@@ -291,8 +312,8 @@ internal fun UpdateStatus(modifier: Modifier = Modifier) {
     }
     Row(modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text("Sigil ${BuildConfig.VERSION_NAME}", color = SigilColors.bone, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-            if (status != null) Text(status, color = SigilColors.fog, fontSize = 14.sp, fontWeight = FontWeight.Normal)
+            Title(BuildConfig.VERSION_NAME, 34)
+            if (status != null) Text(status, Modifier.padding(top = 2.dp), color = SigilColors.fog, fontSize = 13.sp)
         }
         Pill(
             label, main = state is Updater.State.Available || state is Updater.State.Ready,
@@ -305,15 +326,16 @@ internal fun UpdateStatus(modifier: Modifier = Modifier) {
 private fun AboutSection() {
     val settings = SigilApp.instance.settings
     val links = LocalUriHandler.current
-    UpdateStatus(Modifier.padding(vertical = 8.dp))
-    Between()
-    SwitchRow("Check for updates at start", "Asks GitHub whether a newer version is out.", settings.updateCheck) { settings.updateUpdateCheck(it) }
-    Between()
-    LinkRow(null, "Licenses", null) { links.openUri("https://github.com/paulgoated/sigil-mobile/blob/main/app/src/main/assets/NOTICE.md") }
-    Between()
-    LinkRow(null, "Source code", null) { links.openUri("https://github.com/paulgoated/sigil-mobile") }
+    UpdateStatus()
+    SwitchRow("Check for updates at start", "Asks GitHub whether a newer version is out.", settings.updateCheck, Modifier.padding(top = 8.dp)) {
+        settings.updateUpdateCheck(it)
+    }
     Text(
         "Uses NewPipe Extractor. Free software under the GNU GPL 3.0. Lyrics from LRCLIB. Translations by Google Translate.",
-        Modifier.padding(top = 4.dp, bottom = 10.dp), color = SigilColors.fog, fontSize = 13.sp, fontWeight = FontWeight.Normal,
+        Modifier.padding(top = 10.dp), color = SigilColors.fog, fontSize = 13.sp,
     )
+    Row {
+        TextButton(onClick = { links.openUri("https://github.com/paulgoated/sigil-mobile/blob/main/app/src/main/assets/NOTICE.md") }) { Text("Licenses", color = LocalAccent.current) }
+        TextButton(onClick = { links.openUri("https://github.com/paulgoated/sigil-mobile") }) { Text("Source code", color = LocalAccent.current) }
+    }
 }

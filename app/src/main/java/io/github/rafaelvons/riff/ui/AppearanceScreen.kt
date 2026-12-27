@@ -1,6 +1,5 @@
 package io.github.rafaelvons.riff.ui
 
-import androidx.compose.ui.semantics.contentDescription
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -11,9 +10,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,14 +26,21 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -48,9 +53,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.ColorUtils
@@ -58,10 +64,7 @@ import coil3.compose.AsyncImage
 import io.github.rafaelvons.riff.SigilApp
 import io.github.rafaelvons.riff.data.Appearance
 import java.io.File
-import kotlin.math.abs
 import kotlin.math.roundToInt
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
 
 /**
  * Theme, accent, background and interface settings, like the desktop app's
@@ -81,129 +84,157 @@ fun AppearanceScreen(onClose: () -> Unit) {
         Preview()
         Looks(a)
 
-        if (glassSupported) {
-            SettingsHead("Surfaces")
-            SettingsCard {
-                SurfaceSwitch(Modifier.padding(vertical = 8.dp))
-                if (LocalLook.current.glass) {
-                    SliderRow("Refraction", a.refraction, 0f..1f, ::pct, ends = "Flat" to "Deep") { v -> set { it.copy(refraction = v) } }
-                    SliderRow("Frost", a.frost, 0f..20f, { "${it.roundToInt()} px" }, ends = "Clear" to "Frosted") { v -> set { it.copy(frost = v) } }
-                    SliderRow("Color fringe", a.fringe, 0f..1f, ::pct, ends = "Off" to "Full") { v -> set { it.copy(fringe = v) } }
-                    SliderRow("Edge light", a.edge, 0f..1f, ::pct, ends = "Off" to "Full") { v -> set { it.copy(edge = v) } }
-                } else Hint(if (a.performance) "Performance mode is on, which is always solid." else "Plain cards and bars. Glass floats over the page and bends what's behind it.")
-                SliderRow("Panel opacity", a.panelOpacity, 0.2f..1f, ::pct) { v -> set { it.copy(panelOpacity = v) } }
-                Hint("For cards over a background picture or cover.")
-            }
-        }
-
         SettingsHead("Theme")
-        SettingsCard {
-            Label("Mode")
-            Pills(listOf("dark" to "Dark", "light" to "Light", "auto" to "Auto (album)"), a.mode) { m -> set { it.copy(mode = m) } }
-            if (a.mode == "auto") Hint("Light for bright covers, dark for dark ones.")
-            Label("Palette style")
-            Chips(Appearance.palettes.toList(), a.palette) { p -> set { it.copy(palette = p) } }
-            Hint(
-                if (a.palette == "classic") "Sigil's own neutrals with the accent on top."
-                else "Material You colors made from the accent."
-            )
-            // Sigil's own glass is on black anyway.
-            if (a.palette != "classic" || !LocalLook.current.glass) SwitchRow("Pure black (AMOLED)", "Black background in dark mode.", a.amoled) { v -> set { it.copy(amoled = v) } }
-            else Spacer(Modifier.height(8.dp))
-        }
+        Label("Mode")
+        Pills(listOf("dark" to "Dark", "light" to "Light", "auto" to "Auto (album)"), a.mode) { m -> set { it.copy(mode = m) } }
+        if (a.mode == "auto") Hint("Light for bright covers, dark for dark ones.")
+        Label("Palette style")
+        Chips(Appearance.palettes.toList(), a.palette) { p -> set { it.copy(palette = p) } }
+        Hint(
+            if (a.palette == "classic") "Sigil's own neutrals with the accent on top."
+            else "Material You colors made from the accent."
+        )
+        SwitchRow("Pure black (AMOLED)", "Black background in dark mode.", a.amoled, Modifier.padding(top = 10.dp)) { v -> set { it.copy(amoled = v) } }
 
         SettingsHead("Accent color")
-        SettingsCard {
-            Spacer(Modifier.height(4.dp))
-            Chips(
-                listOfNotNull("cover" to "From the cover", if (Build.VERSION.SDK_INT >= 31) "system" to "Wallpaper" else null, "custom" to "Custom"),
-                a.accentSource,
-            ) { s -> set { it.copy(accentSource = s) } }
-            if (a.accentSource == "custom") {
-                FlowRow(Modifier.selectableGroup().padding(top = 6.dp)) {
-                    accentHues.forEach { (name, h) ->
-                        val on = kotlin.math.abs(a.hue - h) < 1f
-                        Box(
-                            Modifier.minimumInteractiveComponentSize().size(38.dp).border(2.dp, if (on) SigilColors.bone else Color.Transparent, CircleShape).padding(5.dp)
-                                .clip(CircleShape).background(hsl(h, 0.7f, 0.62f))
-                                .selectable(on, role = Role.RadioButton) { set { it.copy(hue = h) } }
-                                .semantics { contentDescription = name }
-                        )
-                    }
+        Chips(
+            listOfNotNull("cover" to "From the cover", if (Build.VERSION.SDK_INT >= 31) "system" to "Wallpaper" else null, "custom" to "Custom"),
+            a.accentSource,
+        ) { s -> set { it.copy(accentSource = s) } }
+        if (a.accentSource == "custom") {
+            Spacer(Modifier.height(12.dp))
+            FlowRow(Modifier.selectableGroup()) {
+                accentHues.forEach { (name, h) ->
+                    val on = kotlin.math.abs(a.hue - h) < 1f
+                    Box(
+                        Modifier.minimumInteractiveComponentSize().size(34.dp).clip(CircleShape).background(hsl(h, 0.7f, 0.62f))
+                            .border(3.dp, if (on) SigilColors.bone else Color.Transparent, CircleShape)
+                            .selectable(on, role = Role.RadioButton) { set { it.copy(hue = h) } }
+                            .semantics { contentDescription = name }
+                    )
                 }
-                SliderRow("Hue", a.hue, 0f..360f, { "${it.roundToInt()}°" }, colors = rainbow) { v -> set { it.copy(hue = v) } }
             }
-            SliderRow("Intensity", a.intensity, 0f..1f, ::pct, ends = "Gray" to "Vivid") { v -> set { it.copy(intensity = v) } }
-            SliderRow("Brightness", a.brightness, 0f..1f, ::pct, ends = "Dark" to "Bright") { v -> set { it.copy(brightness = v) } }
-            Between()
-            SwitchRow("Highlight buttons", "Fill the main button of each screen with the accent color.", a.highlight) { v -> set { it.copy(highlight = v) } }
+            SliderRow("Hue", a.hue, 0f..360f, { "${it.roundToInt()}°" }, rainbow = true) { v -> set { it.copy(hue = v) } }
         }
+        SliderRow("Intensity", a.intensity, 0f..1f, ::pct, ends = "Gray" to "Vivid") { v -> set { it.copy(intensity = v) } }
+        SliderRow("Brightness", a.brightness, 0f..1f, ::pct, ends = "Dark" to "Bright") { v -> set { it.copy(brightness = v) } }
+        SwitchRow("Highlight buttons", "Fill the main button of each screen with the accent color.", a.highlight, Modifier.padding(top = 10.dp)) { v -> set { it.copy(highlight = v) } }
 
         SettingsHead("Background")
-        SettingsCard {
-            if (!(a.amoled && LocalLook.current.dark)) SliderRow("Gradient glow", a.glow, 0f..1f, ::pct, ends = "Off" to "Full") { v -> set { it.copy(glow = v) } }
-            SwitchRow("Cover background", "A blurred version of the current cover behind everything.", a.coverBackground) { v -> set { it.copy(coverBackground = v) } }
-            if (a.coverBackground) SliderRow("Cover background brightness", a.coverBrightness, 0.05f..1f, ::pct) { v -> set { it.copy(coverBrightness = v) } }
-            Between()
-            Label("Background picture")
-            BackgroundPicker(a)
-            if (a.bgImage != null) {
-                SliderRow("Picture opacity", a.bgOpacity, 0.05f..1f, ::pct) { v -> set { it.copy(bgOpacity = v) } }
-                SliderRow("Picture blur", a.bgBlur, 0f..40f, { "${it.roundToInt()} px" }) { v -> set { it.copy(bgBlur = v) } }
-            }
-            SliderRow("Blur behind lyrics and queue", a.npBlur, 0f..100f, { "${it.roundToInt()} px" }, ends = "Sharp" to "Soft") { v -> set { it.copy(npBlur = v) } }
+        if (LocalLook.current.base != Color.Black) SliderRow("Gradient glow", a.glow, 0f..1f, ::pct, ends = "Off" to "Full") { v -> set { it.copy(glow = v) } }
+        SwitchRow("Cover background", "A blurred version of the current cover behind everything.", a.coverBackground, Modifier.padding(top = 10.dp)) { v -> set { it.copy(coverBackground = v) } }
+        if (a.coverBackground) SliderRow("Cover background brightness", a.coverBrightness, 0.05f..1f, ::pct) { v -> set { it.copy(coverBrightness = v) } }
+        Label("Background picture")
+        BackgroundPicker(a)
+        if (a.bgImage != null) {
+            SliderRow("Picture opacity", a.bgOpacity, 0.05f..1f, ::pct) { v -> set { it.copy(bgOpacity = v) } }
+            SliderRow("Picture blur", a.bgBlur, 0f..40f, { "${it.roundToInt()} px" }) { v -> set { it.copy(bgBlur = v) } }
         }
+        SliderRow("Blur behind lyrics and queue", a.npBlur, 0f..100f, { "${it.roundToInt()} px" }, ends = "Sharp" to "Soft") { v -> set { it.copy(npBlur = v) } }
 
         SettingsHead("Interface")
-        SettingsCard {
-            SliderRow("Interface size", a.uiScale, 0.85f..1.2f, ::pct, ends = "Compact" to "Large", steps = 6) { v -> set { it.copy(uiScale = v) } }
-            SliderRow("Text size", a.fontScale, 0.85f..1.3f, ::pct, ends = "Small" to "Large", steps = 8) { v -> set { it.copy(fontScale = v) } }
-            Label("Title font")
-            Pills(listOf("sans" to "Same as text", "serif" to "Instrument Serif"), a.displayFont) { f -> set { it.copy(displayFont = f) } }
-            SliderRow(
-                "Corners", a.corners, 0f..2f,
-                { if (it < 0.15f) "Sharp" else if (it > 1.85f) "Round" else "${(it * 100).roundToInt()}%" },
-                ends = "Sharp" to "Round",
-            ) { v -> set { it.copy(corners = v) } }
-            SliderRow("Text opacity", a.textOpacity, 0.5f..1f, ::pct) { v -> set { it.copy(textOpacity = v) } }
-            Between()
-            SwitchRow("Performance mode", "Turns off blur, glow and glass. Saves battery on older phones.", a.performance) { v -> set { it.copy(performance = v) } }
-        }
+        SliderRow("Interface size", a.uiScale, 0.85f..1.2f, ::pct, ends = "Compact" to "Large", steps = 6) { v -> set { it.copy(uiScale = v) } }
+        SliderRow("Text size", a.fontScale, 0.85f..1.3f, ::pct, ends = "Small" to "Large", steps = 8) { v -> set { it.copy(fontScale = v) } }
+        Label("Title font")
+        Pills(listOf("sans" to "Same as text", "serif" to "Instrument Serif"), a.displayFont) { f -> set { it.copy(displayFont = f) } }
+        SliderRow(
+            "Corners", a.corners, 0f..2f,
+            { if (it < 0.15f) "Sharp" else if (it > 1.85f) "Round" else "${(it * 16).roundToInt()} px" },
+            ends = "Sharp" to "Round",
+        ) { v -> set { it.copy(corners = v) } }
+        if (glassSupported) SwitchRow(
+            "Liquid glass",
+            if (a.performance) "Off while performance mode is on." else "See-through bars and panels that bend what's behind them.",
+            settings.glass, Modifier.padding(top = 10.dp),
+        ) { settings.updateGlass(it) }
+        SliderRow("Panel opacity", a.panelOpacity, 0.2f..1f, ::pct) { v -> set { it.copy(panelOpacity = v) } }
+        SliderRow("Text opacity", a.textOpacity, 0.5f..1f, ::pct) { v -> set { it.copy(textOpacity = v) } }
+        SwitchRow("Performance mode", "Turns off blur, glow and glass. Saves battery on older phones.", a.performance, Modifier.padding(top = 10.dp)) { v -> set { it.copy(performance = v) } }
     }
 }
 
 /** Accents to pick from, by hue. */
 internal val accentHues = listOf(
-    "Mint" to 165f, "Purple" to 265f, "Pink" to 330f, "Red" to 15f, "Orange" to 35f,
+    "Purple" to 265f, "Pink" to 330f, "Red" to 15f, "Orange" to 35f,
     "Yellow" to 50f, "Green" to 140f, "Cyan" to 185f, "Blue" to 215f,
 )
 
 private fun pct(v: Float) = "${(v * 100).roundToInt()}%"
 
-private val rainbow = Brush.horizontalGradient((0..6).map { hsl(it * 60f, 0.7f, 0.6f) })
-
 private fun hsl(h: Float, s: Float, l: Float) = Color(ColorUtils.HSLToColor(floatArrayOf(h, s, l)))
 
 @Composable
 private fun Label(text: String) {
-    Text(text, color = SigilColors.bone, fontSize = 15.sp, modifier = Modifier.padding(top = 10.dp, bottom = 8.dp))
+    Text(text, color = SigilColors.bone, fontSize = 16.sp, modifier = Modifier.padding(top = 14.dp, bottom = 8.dp))
 }
 
 @Composable
 private fun Hint(text: String) {
-    Text(text, color = SigilColors.fog, fontSize = 13.sp, fontWeight = FontWeight.Normal, modifier = Modifier.padding(top = 6.dp, bottom = 6.dp))
+    Text(text, color = SigilColors.fog, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
 }
 
 /** Segmented choice. */
 @Composable
 private fun Pills(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) =
-    PillSwitch(options, options.firstOrNull { it.first == selected }, { it!!.second }, Modifier.fillMaxWidth()) { onSelect(it!!.first) }
+    PillSwitch(options, options.firstOrNull { it.first == selected }, { it!!.second }) { onSelect(it!!.first) }
 
 /** Scrolling chips. */
 @Composable
 private fun Chips(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
     LazyRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(options) { (id, label) -> ChoiceChip(label, id == selected) { onSelect(id) } }
+    }
+}
+
+/** A labeled slider that previews locally and saves when you let go. */
+@Composable
+private fun SliderRow(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    show: (Float) -> String,
+    ends: Pair<String, String>? = null,
+    steps: Int = 0,
+    rainbow: Boolean = false,
+    onDone: (Float) -> Unit,
+) {
+    val accent = LocalAccent.current
+    var local by remember(value) { mutableStateOf(value) }
+    Column(Modifier.padding(top = 12.dp)) {
+        Row {
+            Text(label, color = SigilColors.bone, fontSize = 15.sp, modifier = Modifier.weight(1f))
+            Text(show(local), color = SigilColors.fog, fontSize = 13.sp)
+        }
+        Box(contentAlignment = Alignment.Center) {
+            if (rainbow) {
+                Box(
+                    Modifier.fillMaxWidth().padding(horizontal = 10.dp).height(6.dp).clip(RoundedCornerShape(3.dp))
+                        .background(Brush.horizontalGradient((0..6).map { hsl(it * 60f, 0.7f, 0.6f) }))
+                )
+            }
+            Slider(
+                value = local.coerceIn(range),
+                onValueChange = { local = it },
+                onValueChangeFinished = { onDone(local) },
+                valueRange = range,
+                steps = steps,
+                modifier = Modifier.semantics { contentDescription = label; stateDescription = show(local) },
+                colors = SliderDefaults.colors(
+                    thumbColor = if (rainbow) hsl(local, 0.7f, 0.6f) else SigilColors.bone,
+                    activeTrackColor = if (rainbow) Color.Transparent else accent,
+                    inactiveTrackColor = if (rainbow) Color.Transparent else SigilColors.line,
+                    activeTickColor = Color.Transparent,
+                    inactiveTickColor = Color.Transparent,
+                ),
+            )
+        }
+        if (ends != null) {
+            Row(Modifier.padding(horizontal = 8.dp)) {
+                Text(ends.first, color = SigilColors.fog, fontSize = 11.sp)
+                Spacer(Modifier.weight(1f))
+                Text(ends.second, color = SigilColors.fog, fontSize = 11.sp)
+            }
+        }
     }
 }
 
@@ -222,11 +253,13 @@ private fun BackgroundPicker(a: Appearance) {
     }
     val bg = a.bgImage?.takeIf { File(it).exists() }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.size(64.dp).clip(rounded(8.dp)).background(SigilColors.tray), Alignment.Center) {
+        Box(Modifier.size(64.dp).clip(rounded(12.dp)).background(SigilColors.raise), Alignment.Center) {
             if (bg != null) AsyncImage(File(bg), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            else Icon(Glyphs.Image, null, tint = SigilColors.fog)
+            else Icon(Icons.Rounded.Image, null, tint = SigilColors.fog)
         }
-        Pill(if (bg == null) "Choose picture" else "Change") { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+        OutlinedButton(onClick = { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
+            Text(if (bg == null) "Choose picture" else "Change", color = SigilColors.bone)
+        }
         if (bg != null) TextButton(onClick = { File(bg).delete(); settings.tweak { it.copy(bgImage = null) } }) {
             Text("Remove", color = LocalAccent.current)
         }
@@ -236,17 +269,26 @@ private fun BackgroundPicker(a: Appearance) {
 /** A small sample of the current look. */
 @Composable
 private fun Preview() {
+    val accent = LocalAccent.current
+    val look = LocalLook.current
     val t = SigilApp.instance.library.history.value.firstOrNull()
-    Box(Modifier.padding(top = 10.dp)) {
-        SettingsCard {
-            Row(Modifier.padding(vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                Artwork(t?.artwork, size = 56.dp, radius = 8.dp)
-                Column(Modifier.weight(1f)) {
-                    Text("Preview", color = SigilColors.fog, fontSize = 13.sp, fontWeight = FontWeight.Normal)
-                    Title(t?.title ?: "Song title", 19, lines = 1)
-                }
-                Pill("Play", icon = Glyphs.Play, main = true) {}
+    Column(
+        Modifier.padding(top = 4.dp).fillMaxWidth().clip(rounded(24.dp))
+            .background(Brush.linearGradient(listOf(accent.copy(alpha = 0.3f + 0.1f * look.glow), SigilColors.raise)))
+            .border(0.5.dp, SigilColors.line, rounded(24.dp)).padding(16.dp),
+    ) {
+        Text("Preview", color = SigilColors.fog, fontSize = 12.sp)
+        Title("My Wave", 32)
+        Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Artwork(t?.artwork, size = 48.dp, radius = 10.dp)
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Text(t?.title ?: "Song title", color = SigilColors.bone, fontSize = 15.sp, maxLines = 1)
+                Text(t?.artist ?: "Artist", color = SigilColors.fog, fontSize = 13.sp, maxLines = 1)
             }
+        }
+        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Pill("Play", icon = Glyphs.Play, main = true) {}
+            Pill("Shuffle", icon = Glyphs.Shuffle) {}
         }
     }
 }
@@ -263,11 +305,11 @@ private fun Looks(current: Appearance) {
     val all = Appearance.presets.map { Triple(it.key, it.value, false) } + settings.savedLooks.map { Triple(it.key, it.value, true) }
 
     SettingsHead("Looks")
-    LazyRow(contentPadding = PaddingValues(horizontal = CardSide), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         items(all) { (name, l, mine) ->
             val dark = l.mode != "light"
             val swatch = if (l.accentSource == "custom") hsl(l.hue, l.intensity.coerceIn(0.2f, 1f), if (dark) 0.66f else 0.45f) else look.accent
-            val bg = if (!dark) Color(0xFFF2EEE8) else if (l.amoled || look.glass && l.palette == "classic") Color.Black else Color(0xFF17191B)
+            val bg = if (!dark) Color(0xFFF2EEE8) else if (l.amoled) Color.Black else Color(0xFF1A1920)
             Column(
                 Modifier.width(104.dp).height(92.dp).clip(RoundedCornerShape(16.dp * l.corners.coerceIn(0.3f, 2f)))
                     .background(Brush.radialGradient(listOf(swatch.copy(alpha = 0.45f * l.glow), bg), radius = 260f))
@@ -292,13 +334,19 @@ private fun Looks(current: Appearance) {
             }
         }
     }
-    FlowRow(Modifier.padding(horizontal = CardSide).padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Pill("Save look") { naming = true }
-        Pill("Share") {
+    FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = { naming = true }) {
+            Icon(Icons.Rounded.BookmarkAdd, null, Modifier.size(18.dp), tint = SigilColors.bone)
+            Text("  Save look", color = SigilColors.bone)
+        }
+        OutlinedButton(onClick = {
             clipboard.setText(AnnotatedString(current.export("My Sigil look")))
             Ui.say("Look copied. Send it to a friend; they tap Import.")
+        }) {
+            Icon(Icons.Rounded.Share, null, Modifier.size(18.dp), tint = SigilColors.bone)
+            Text("  Share", color = SigilColors.bone)
         }
-        Pill("Import") {
+        OutlinedButton(onClick = {
             val got = Appearance.import(clipboard.getText()?.text.orEmpty())
             if (got == null) Ui.say("Copy a look first (it starts with riff-theme:).")
             else {
@@ -306,9 +354,12 @@ private fun Looks(current: Appearance) {
                 settings.updateAppearance(got.look.copy(bgImage = current.bgImage))
                 Ui.say("Imported “${got.name}”")
             }
+        }) {
+            Icon(Icons.Rounded.ContentPaste, null, Modifier.size(18.dp), tint = SigilColors.bone)
+            Text("  Import", color = SigilColors.bone)
         }
     }
-    Box(Modifier.padding(horizontal = PageSide)) { Hint("Tap a look to use it. Long-press one of yours to delete it.") }
+    Hint("Tap a look to use it. Long-press one of yours to delete it.")
 
     if (naming) NameDialog("Name this look", "", "Save", onDismiss = { naming = false }) { name ->
         settings.saveLook(name.trim(), current)

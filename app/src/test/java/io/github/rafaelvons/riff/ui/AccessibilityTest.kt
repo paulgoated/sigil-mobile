@@ -99,18 +99,14 @@ class AccessibilityTest {
             listOf(0f, 0.5f, 1f).flatMap { b -> listOf(0f, 1f).map { i -> Appearance(accentSource = "custom", hue = h.toFloat(), brightness = b, intensity = i) } }
         }
         val looks = (Appearance.presets.values + hues).flatMap { listOf(it, it.copy(textOpacity = 0.5f), it.copy(amoled = true)) }
-        for (glass in listOf(true, false)) for (a in looks) for (dark in listOf(true, false)) for (cover in if (a.accentSource == "custom") covers.take(1) else covers) {
-            val l = buildLook(a, dark, cover, null, glass).first
+        for (a in looks) for (dark in listOf(true, false)) for (cover in if (a.accentSource == "custom") covers.take(1) else covers) {
+            val l = buildLook(a, dark, cover, null).first
             fun check(what: String, text: Color, on: Color, least: Double) {
                 val c = contrast(text, on)
-                if (c < least) problems += "$what %.2f dark=$dark glass=$glass $a".format(c)
+                if (c < least) problems += "$what %.2f dark=$dark $a".format(c)
             }
             check("bone", l.bone, l.base, 4.5)
             check("fog", l.fog, l.base, 4.5)
-            val card = l.card.copy(alpha = 1f)
-            check("bone on a card", l.bone, card, 4.5)
-            check("fog on a card", l.fog, card, 4.5)
-            check("accent on a card", l.accent, card, 4.5)
             check("warn", l.warn, l.base, 4.5)
             check("good", l.good, l.base, 4.5)
             check("danger", l.danger, l.base, 4.5)
@@ -123,11 +119,7 @@ class AccessibilityTest {
             val soft = Color.Gray.at(softLimit(dark))
             check("text on a cover", c.fog, soft, 4.5)
             check("accent on a cover", c.accent, soft, 4.5)
-            check("sung lyrics", c.bone.copy(alpha = 0.6f), soft, 3.0)
-            // The solid player takes its accent from the cover.
-            val t = l.tinted(cover)
-            check("the cover's accent", t.accent, t.base, 4.5)
-            check("on the cover's accent", t.onAccent, t.accent, 4.5)
+            check("sung lyrics", c.bone.copy(alpha = 0.56f), soft, 3.0)
             check("text on a panel over a cover", c.bone, c.raise.compositeOver(soft), 4.5)
         }
         assertTrue(problems.size.toString() + "\n" + problems.take(12).joinToString("\n"), problems.isEmpty())

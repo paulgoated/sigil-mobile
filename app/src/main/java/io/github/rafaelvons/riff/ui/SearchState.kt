@@ -10,7 +10,6 @@ import io.github.rafaelvons.riff.data.Track
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /** A search and what it found. Outlives the Search tab, so a search also goes on while you look elsewhere. */

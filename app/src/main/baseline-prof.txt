@@ -1,8 +1,0 @@
-# What Android should compile when the app is installed instead of on its first use, so the first scroll and the first
-# animations are already smooth. The libraries bring their own lists.
-HSPLio/github/rafaelvons/riff/MainActivity**->**(**)**
-HSPLio/github/rafaelvons/riff/SigilApp**->**(**)**
-HSPLio/github/rafaelvons/riff/ui/**->**(**)**
-HSPLio/github/rafaelvons/riff/data/**->**(**)**
-HSPLio/github/rafaelvons/riff/playback/**->**(**)**
-Lio/github/rafaelvons/riff/**;

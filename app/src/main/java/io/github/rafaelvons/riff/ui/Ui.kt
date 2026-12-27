@@ -1,17 +1,17 @@
 package io.github.rafaelvons.riff.ui
 
-import android.content.Context
-import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -19,6 +19,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
@@ -29,16 +33,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,16 +51,12 @@ import io.github.rafaelvons.riff.SigilApp
 import io.github.rafaelvons.riff.data.Importer
 import io.github.rafaelvons.riff.data.Playlist
 import io.github.rafaelvons.riff.data.Track
-import io.github.rafaelvons.riff.data.Wave
-import java.io.ByteArrayOutputStream
-import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /** App-wide UI state: which playlist is open, dialogs, the little message pill. */
 object Ui {
@@ -85,13 +83,6 @@ object Ui {
             delay(maxOf(2800L, message.length * 55L)) // long messages stay long enough to read
             if (toastId == id) toast = null
         }
-    }
-
-    /** Searches for what's typed, or imports it if it's a playlist's link. */
-    fun find() {
-        val typed = search.query.trim()
-        if (typed.isEmpty()) return
-        if (looksLikePlaylistLink(typed)) importPlaylist(typed) else search.run()
     }
 
     fun looksLikePlaylistLink(s: String): Boolean {
@@ -173,25 +164,21 @@ fun formatBytes(b: Long): String = when {
     else -> "%.0f KB".format(b / 1024.0)
 }
 
-/** Up to four covers of a list, as on its page. */
+/** Two-by-two artwork mosaic like the desktop playlist covers. */
 @Composable
-internal fun rememberCovers(tracks: List<Track>, most: Int = 4): List<String> =
-    remember(tracks, most) { tracks.asSequence().mapNotNull { it.artwork }.distinct().take(most).toList() }
-
-/** Two-by-two artwork mosaic like the desktop playlist covers. It's as wide as [modifier] says, and square. */
-@Composable
-fun PlaylistCover(playlist: Playlist, modifier: Modifier, radius: Dp = 8.dp) = Mosaic(rememberCovers(playlist.tracks), modifier.aspectRatio(1f).clip(rounded(radius)))
-
-@Composable
-internal fun Mosaic(arts: List<String>, modifier: Modifier) = Box(modifier.background(SigilColors.tray), Alignment.Center) {
+fun PlaylistCover(playlist: Playlist, size: Dp, radius: Dp = 14.dp) {
+    val arts = remember(playlist.tracks) { playlist.tracks.asSequence().mapNotNull { it.artwork }.distinct().take(4).toList() }
+    val shape = rounded(radius)
     when {
-        arts.size >= 4 -> Column(Modifier.matchParentSize()) {
-            for (r in 0..1) Row(Modifier.weight(1f)) {
-                for (c in 0..1) CoverImage(arts[r * 2 + c], Modifier.weight(1f).fillMaxHeight())
+        arts.size >= 4 -> Column(Modifier.size(size).clip(shape)) {
+            for (r in 0..1) Row {
+                for (c in 0..1) Artwork(arts[r * 2 + c], size = size / 2, radius = 0.dp)
             }
         }
-        arts.isNotEmpty() -> CoverImage(arts.first(), Modifier.matchParentSize())
-        else -> Icon(Glyphs.Wave, null, Modifier.fillMaxSize(0.34f), tint = SigilColors.fog)
+        arts.isNotEmpty() -> Artwork(arts.first(), size = size, radius = radius)
+        else -> Box(Modifier.size(size).clip(shape).background(SigilColors.raise), Alignment.Center) {
+            Icon(Icons.Rounded.LibraryMusic, null, tint = SigilColors.fog, modifier = Modifier.size(size / 3))
+        }
     }
 }
 
@@ -201,13 +188,13 @@ fun NameDialog(title: String, initial: String, confirm: String, onDismiss: () ->
     var name by remember { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = LocalLook.current.run { card.compositeOverBase(this) }, shape = rounded(28.dp),
+        containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh,
         title = { Title(title, 24) },
         text = {
             OutlinedTextField(
                 value = name, onValueChange = { name = it }, singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = accent, unfocusedBorderColor = SigilColors.line, cursorColor = accent),
-                shape = rounded(12.dp),
+                shape = rounded(14.dp),
                 modifier = Modifier.fillMaxWidth(),
             )
         },
@@ -233,7 +220,7 @@ fun AddToPlaylistDialog(track: Track, onDismiss: () -> Unit) {
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = LocalLook.current.run { card.compositeOverBase(this) }, shape = rounded(28.dp),
+        containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh,
         title = { Title("Add to playlist", 24) },
         text = {
             LazyColumn(Modifier.heightIn(max = 380.dp)) {
@@ -242,8 +229,8 @@ fun AddToPlaylistDialog(track: Track, onDismiss: () -> Unit) {
                         Modifier.fillMaxWidth().clip(rounded(12.dp)).clickable { creating = true }.padding(vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(Modifier.size(44.dp).clip(rounded(8.dp)).background(LocalLook.current.soft), Alignment.Center) {
-                            Icon(Glyphs.Plus, null, tint = accent)
+                        Box(Modifier.size(44.dp).clip(rounded(10.dp)).background(accent.copy(alpha = 0.2f)), Alignment.Center) {
+                            Icon(Icons.Rounded.Add, null, tint = accent)
                         }
                         Text("New playlist", color = accent, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 12.dp))
                     }
@@ -258,12 +245,12 @@ fun AddToPlaylistDialog(track: Track, onDismiss: () -> Unit) {
                         }.padding(vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        PlaylistCover(p, Modifier.size(44.dp))
+                        PlaylistCover(p, 44.dp, 10.dp)
                         Column(Modifier.weight(1f).padding(start = 12.dp)) {
                             Text(p.name, color = SigilColors.bone, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(songCount(p.tracks.size), color = SigilColors.fog, fontSize = 12.sp)
                         }
-                        if (has) Icon(Glyphs.Check, "Already added", tint = accent)
+                        if (has) Icon(Icons.Rounded.Check, "Already added", tint = accent)
                     }
                 }
             }
@@ -280,13 +267,15 @@ fun ToastPill(modifier: Modifier = Modifier) {
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Text(
             text,
-            color = SigilColors.onGlass,
-            fontSize = 14.sp,
+            color = Color(0xFFF6F4F8),
+            fontSize = 13.sp,
             maxLines = 5,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-                .glass(rounded(if (LocalLook.current.glass) 22.dp else 12.dp), thick = true)
+                .padding(horizontal = 8.dp, vertical = 8.dp)
+                .clip(rounded(22.dp))
+                .background(Color(0xF22A2830))
+                .border(1.dp, SigilColors.line, rounded(22.dp))
                 .padding(horizontal = 18.dp, vertical = 11.dp),
         )
     }
@@ -306,7 +295,7 @@ fun DownloadMessages() {
 fun EmptyState(title: String, body: String, modifier: Modifier = Modifier, button: @Composable () -> Unit = {}) {
     Column(modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         Title(title, 22)
-        Text(body, color = SigilColors.fog, fontSize = 15.sp, fontWeight = FontWeight.Normal, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
+        Text(body, color = SigilColors.fog, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
         button()
     }
 }
@@ -332,7 +321,7 @@ fun SongListDialog(onDismiss: () -> Unit, onImport: (name: String, text: String)
     val colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = accent, unfocusedBorderColor = SigilColors.line, cursorColor = accent, focusedLabelColor = accent)
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = LocalLook.current.run { card.compositeOverBase(this) }, shape = rounded(28.dp),
+        containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh,
         title = { Title("Paste a song list", 24) },
         text = {
             Column {
@@ -341,11 +330,11 @@ fun SongListDialog(onDismiss: () -> Unit, onImport: (name: String, text: String)
                 fileNote?.let { Text(it, color = SigilColors.bone, fontSize = 13.sp) }
                 OutlinedTextField(
                     value = name, onValueChange = { name = it }, singleLine = true, label = { Text("Playlist name") },
-                    colors = colors, shape = rounded(12.dp), modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                    colors = colors, shape = rounded(14.dp), modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
                 )
                 if (file == null) OutlinedTextField(
                     value = text, onValueChange = { text = it }, label = { Text("Songs") },
-                    colors = colors, shape = rounded(12.dp),
+                    colors = colors, shape = rounded(14.dp),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 280.dp).padding(top = 8.dp),
                 )
             }

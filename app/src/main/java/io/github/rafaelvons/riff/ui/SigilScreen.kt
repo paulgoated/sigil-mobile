@@ -6,15 +6,24 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CornerSize
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -27,20 +36,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.rafaelvons.riff.R
 import io.github.rafaelvons.riff.SigilApp
-import io.github.rafaelvons.riff.data.Wave
 import io.github.rafaelvons.riff.playback.PlayerConnection
 import java.util.Calendar
-import kotlinx.coroutines.flow.map
 
 private enum class SigilSheet { AUDIO, QUALITY }
 
@@ -49,34 +62,46 @@ private enum class SigilSheet { AUDIO, QUALITY }
 fun SigilScreen(player: PlayerConnection, openAppearance: () -> Unit, openSettings: () -> Unit) {
     val settings = SigilApp.instance.settings
     var sheet by rememberSaveable { mutableStateOf<SigilSheet?>(null) }
-    val cards = Modifier.padding(horizontal = CardSide).fillMaxWidth()
-    val inside = Modifier.padding(horizontal = 16.dp)
-    Page("Sigil", head = {
-        Row(Modifier.padding(start = PageSide, end = PageSide - 8.dp, top = 4.dp, bottom = 10.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(greeting(), color = SigilColors.fog, fontSize = 15.sp, fontWeight = FontWeight.Normal)
-                Title("Sigil", 34)
-            }
-            Icon(painterResource(R.drawable.sigil), null, Modifier.size(76.dp), tint = SigilColors.bone)
-        }
-    }) {
+    Page {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                AppearanceCard(player.current?.artwork, cards, openAppearance)
-                Card(cards) {
-                    Column {
-                        LinkRow(Glyphs.Audio, "Equalizer", if (settings.eqEnabled) settings.eqPreset else "Off", Modifier.lineBelow(16.dp, 16.dp).then(inside)) { sheet = SigilSheet.AUDIO }
-                        LinkRow(Glyphs.Wave, "Audio quality", qualityLabel(settings.streamQuality), inside) { sheet = SigilSheet.QUALITY }
+            Box(Modifier.fillMaxWidth()) {
+                Icon(
+                    painterResource(R.drawable.sigil), null,
+                    Modifier.matchParentSize().wrapContentSize(Alignment.TopEnd, unbounded = true).offset(58.dp, (-64).dp).size(270.dp)
+                        .fadeAlong(Brush.verticalGradient(0.4f to Color.Black, 0.65f to Color.Transparent)),
+                    tint = SigilColors.bone.copy(alpha = 0.2f),
+                )
+                Column(Modifier.padding(horizontal = PageSide).padding(bottom = 14.dp)) {
+                    Text(greeting(), color = SigilColors.fog, fontSize = 14.sp)
+                    Title("Sigil", 42)
+                }
+            }
+        }
+        item {
+            Column(Modifier.padding(horizontal = PageSide), Arrangement.spacedBy(10.dp)) {
+                AppearanceCard(player.current?.artwork, openAppearance)
+                Row(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(10.dp)) {
+                    SoundCard("Equalizer", if (settings.eqEnabled) settings.eqPreset else "Off", Modifier.weight(1f), { sheet = SigilSheet.AUDIO }) {
+                        Icon(Glyphs.Faders, null, Modifier.align(Alignment.End).offset(4.dp, 12.dp).rotate(-9f).size(108.dp, 84.dp), tint = SigilColors.fog)
+                    }
+                    SoundCard("Audio quality", qualityLabel(settings.streamQuality), Modifier.weight(1f), { sheet = SigilSheet.QUALITY }) {
+                        Icon(Glyphs.Wave, null, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp).fillMaxWidth().height(48.dp), tint = SigilColors.fog)
                     }
                 }
-                Card(cards) {
+                Card(Modifier.fillMaxWidth()) {
                     Column {
-                        WordFillRow(modifier = Modifier.lineBelow(16.dp, 16.dp).then(inside), icon = Glyphs.Lyrics)
-                        TranslateRow(inside, Glyphs.Globe)
+                        WordFillRow(modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp))
+                        HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = SigilColors.line)
+                        TranslateRow(Modifier.padding(horizontal = 18.dp, vertical = 2.dp))
                     }
                 }
-                Card(cards) { UpdateStatus(Modifier.padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp)) }
-                Card(cards) { LinkRow(null, "All settings", null, inside, onClick = openSettings) }
+                Card(Modifier.fillMaxWidth()) { UpdateStatus(Modifier.padding(start = 18.dp, end = 14.dp, top = 14.dp, bottom = 14.dp)) }
+                Card(Modifier.fillMaxWidth(), onClick = openSettings) {
+                    Row(Modifier.heightIn(min = 56.dp).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("All settings", Modifier.weight(1f), color = SigilColors.bone, fontSize = 16.sp)
+                        Icon(Glyphs.Forward, null, Modifier.size(18.dp), tint = SigilColors.fog)
+                    }
+                }
             }
         }
     }
@@ -99,32 +124,33 @@ private fun greeting(): String = when (Calendar.getInstance().get(Calendar.HOUR_
     else -> "Good night"
 }
 
-/** How Sigil looks, with the accent, and solid or glass, to pick right here. */
+/** How Sigil looks, with the accent to pick right here and the current cover in the corner. */
 @Composable
-private fun AppearanceCard(cover: String?, modifier: Modifier, onClick: () -> Unit) {
-    val settings = SigilApp.instance.settings
-    Card(modifier, onClick = onClick) {
-        Column(Modifier.padding(vertical = 14.dp)) {
-            Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Appearance", color = SigilColors.bone, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                    Text(lookSummary(settings.appearance), color = SigilColors.fog, fontSize = 14.sp, fontWeight = FontWeight.Normal)
-                }
-                Icon(Glyphs.Forward, null, Modifier.size(18.dp), tint = SigilColors.fog)
+private fun AppearanceCard(cover: String?, onClick: () -> Unit) {
+    val line = SigilColors.bone
+    val corner = 30.dp * LocalLook.current.corners.coerceAtMost(1.4f)
+    Card(Modifier.fillMaxWidth(), onClick = onClick) {
+        Box {
+            if (cover != null) {
+                CoverImage(cover, Modifier.align(Alignment.TopEnd).size(132.dp, 84.dp).clip(rounded(0.dp).copy(bottomStart = CornerSize(corner))))
+                // A line around the cover's corner.
+                Box(Modifier.matchParentSize().drawBehind {
+                    val gap = 14.dp.toPx()
+                    val radius = corner.toPx() + gap
+                    val center = Offset(size.width - 132.dp.toPx() + corner.toPx(), 84.dp.toPx() - corner.toPx())
+                    val stroke = Stroke(4.dp.toPx(), cap = StrokeCap.Round)
+                    drawArc(line, 90f, 90f, false, center - Offset(radius, radius), Size(radius * 2, radius * 2), style = stroke)
+                    drawLine(line, Offset(center.x - radius, center.y), Offset(center.x - radius, center.y - 8.dp.toPx()), stroke.width, StrokeCap.Round)
+                })
             }
-            AccentDots(cover)
-            if (glassSupported) SurfaceSwitch(Modifier.padding(horizontal = 16.dp).padding(top = 6.dp))
+            Column(Modifier.fillMaxWidth().heightIn(min = 166.dp), Arrangement.SpaceBetween) {
+                Column(Modifier.padding(start = 18.dp, top = 18.dp, end = if (cover != null) 156.dp else 18.dp)) {
+                    Title("Appearance", 22)
+                    Text(lookSummary(SigilApp.instance.settings.appearance), Modifier.padding(top = 2.dp), color = SigilColors.fog, fontSize = 13.sp)
+                }
+                AccentDots(cover)
+            }
         }
-    }
-}
-
-/** Solid or glass. Performance mode is always solid. */
-@Composable
-internal fun SurfaceSwitch(modifier: Modifier = Modifier) {
-    val settings = SigilApp.instance.settings
-    PillSwitch(listOf(false, true), LocalLook.current.glass, { if (it) "Glass" else "Solid" }, modifier.fillMaxWidth()) { glass ->
-        settings.updateGlass(glass)
-        if (glass && settings.appearance.performance) settings.tweak { it.copy(performance = false) }
     }
 }
 
@@ -135,7 +161,7 @@ private fun AccentDots(cover: String?) {
     val a = settings.appearance
     val look = LocalLook.current
     val colors = remember(a, look.dark) {
-        accentHues.map { (name, hue) -> Triple(name, hue, accentFor(a.copy(accentSource = "custom", hue = hue), look.accent, null, look.dark)) }
+        accentHues.map { (name, hue) -> Triple(name, hue, buildLook(a.copy(accentSource = "custom", hue = hue), look.dark, look.accent, null).first.accent) }
     }
 
     @Composable
@@ -145,12 +171,25 @@ private fun AccentDots(cover: String?) {
             .semantics { contentDescription = label },
     ) { content() }
 
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp).selectableGroup()) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 8.dp, end = 8.dp, bottom = 6.dp).selectableGroup()) {
         Dot("From the cover", a.accentSource == "cover", look.accent, { settings.tweak { it.copy(accentSource = "cover") } }) {
             CoverImage(cover, Modifier.fillMaxSize())
         }
         colors.forEach { (name, hue, color) ->
             Dot(name, a.accentSource == "custom" && a.hue == hue, color, { settings.tweak { it.copy(accentSource = "custom", hue = hue) } }) {}
+        }
+    }
+}
+
+@Composable
+private fun SoundCard(title: String, body: String, modifier: Modifier, onClick: () -> Unit, drawing: @Composable ColumnScope.() -> Unit) {
+    Card(modifier.fillMaxHeight(), onClick = onClick) {
+        Column(Modifier.heightIn(min = 128.dp), Arrangement.SpaceBetween) {
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 15.dp, bottom = 6.dp)) {
+                Text(title, color = SigilColors.bone, fontSize = 17.sp)
+                Text(body, color = SigilColors.fog, fontSize = 13.sp)
+            }
+            drawing()
         }
     }
 }
