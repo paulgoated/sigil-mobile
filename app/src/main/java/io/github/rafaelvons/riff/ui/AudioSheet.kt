@@ -1,7 +1,5 @@
 package io.github.rafaelvons.riff.ui
 
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -11,13 +9,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -36,22 +35,23 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.request.crossfade
 import io.github.rafaelvons.riff.SigilApp
 import io.github.rafaelvons.riff.playback.AudioFx
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** Equalizer, preamp, fades and loudness leveling. Changes are heard right away. */
 @Composable
 fun AudioSheet() {
     val settings = SigilApp.instance.settings
+    val accent = LocalAccent.current
     var gains by remember { mutableStateOf(settings.eqGains) }
 
     fun commit(enabled: Boolean = settings.eqEnabled, preset: String = settings.eqPreset, g: List<Float> = gains, pre: Float = settings.preamp) {
@@ -62,7 +62,7 @@ fun AudioSheet() {
 
     Column(
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Title("Audio", 28)
 
@@ -81,7 +81,7 @@ fun AudioSheet() {
             gains.forEachIndexed { i, g ->
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     // The fader reads out both its level and its band.
-                    Text(if (g > 0) "+${g.roundToInt()}" else "${g.roundToInt()}", color = SigilColors.fog, fontSize = 11.sp, modifier = Modifier.clearAndSetSemantics {})
+                    Text(if (g > 0) "+${g.roundToInt()}" else "${g.roundToInt()}", color = SigilColors.fog, fontSize = 10.sp, modifier = Modifier.clearAndSetSemantics {})
                     GainSlider(
                         band = AudioFx.bandLabels[i].replace("k", "000") + " hertz",
                         value = g,
@@ -95,19 +95,61 @@ fun AudioSheet() {
                         },
                         onDone = { commit(preset = "Custom") },
                     )
-                    Text(AudioFx.bandLabels[i], color = SigilColors.fog, fontSize = 11.sp, modifier = Modifier.clearAndSetSemantics {})
+                    Text(AudioFx.bandLabels[i], color = SigilColors.fog, fontSize = 10.sp, modifier = Modifier.clearAndSetSemantics {})
                 }
             }
         }
 
-        SliderRow("Preamp", settings.preamp, -12f..6f, { "%+.0f dB".format(it) }, enabled = settings.eqEnabled) { commit(pre = it) }
+        LabeledSlider(
+            label = "Preamp",
+            value = settings.preamp,
+            range = -12f..6f,
+            display = { "%+.0f dB".format(it) },
+            enabled = settings.eqEnabled,
+        ) { commit(pre = it) }
 
-        SliderRow("Fade between songs", settings.crossfade.toFloat(), 0f..12f, { if (it < 0.5f) "Off" else "${it.roundToInt()} s" }, steps = 11) { settings.updateCrossfade(it.roundToInt()) }
+        LabeledSlider(
+            label = "Fade between songs",
+            value = settings.crossfade.toFloat(),
+            range = 0f..12f,
+            steps = 11,
+            display = { if (it < 0.5f) "Off" else "${it.roundToInt()} s" },
+        ) { settings.updateCrossfade(it.roundToInt()) }
 
         SwitchRow("Even out loudness", "Keeps quiet and loud songs at a similar level.", settings.normalize) {
             settings.updateNormalize(it)
             AudioFx.apply(settings)
         }
+    }
+}
+
+@Composable
+fun LabeledSlider(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    display: (Float) -> String,
+    steps: Int = 0,
+    enabled: Boolean = true,
+    onDone: (Float) -> Unit,
+) {
+    val accent = LocalAccent.current
+    var local by remember(value) { mutableStateOf(value) }
+    Column {
+        Row {
+            Text(label, color = if (enabled) SigilColors.bone else SigilColors.fog, fontSize = 15.sp, modifier = Modifier.weight(1f))
+            Text(display(local), color = SigilColors.fog, fontSize = 13.sp)
+        }
+        Slider(
+            value = local,
+            onValueChange = { local = it },
+            onValueChangeFinished = { onDone(local) },
+            valueRange = range,
+            steps = steps,
+            enabled = enabled,
+            colors = SliderDefaults.colors(thumbColor = SigilColors.bone, activeTrackColor = accent, inactiveTrackColor = SigilColors.bone.copy(alpha = 0.15f)),
+            modifier = Modifier.semantics { contentDescription = label; stateDescription = display(local) },
+        )
     }
 }
 
@@ -160,7 +202,7 @@ internal fun GainSlider(band: String, value: Float, enabled: Boolean, onChange: 
                 val fill = if (enabled) accent else idle
                 drawRoundRect(fill, Offset(x - w / 2, minOf(mid, y)), Size(w, kotlin.math.abs(mid - y)), CornerRadius(w))
                 drawLine(line.copy(alpha = 0.25f), Offset(x - 7.dp.toPx(), mid), Offset(x + 7.dp.toPx(), mid), 1.dp.toPx())
-                drawCircle(knob, 9.dp.toPx(), Offset(x, y))
+                drawCircle(knob, 8.dp.toPx(), Offset(x, y))
             }
     )
 }

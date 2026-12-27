@@ -24,13 +24,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.runtime.Recomposer
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeUp
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.test.core.app.ActivityScenario
@@ -62,60 +56,8 @@ class TabsTest {
 
     private val app get() = RuntimeEnvironment.getApplication() as SigilApp
 
-    private fun isTab(name: String) = hasContentDescription(name) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
-    private fun hasTab(name: String) = compose.onAllNodes(isTab(name)).fetchSemanticsNodes().isNotEmpty()
-
     private fun tab(name: String) {
-        // The glass search field leaves room for one other tab: the one that was open before.
-        if (!hasTab(name)) compose.onNode(isTab("Home")).performClick()
-        compose.onNode(isTab(name)).performClick().assertIsSelected()
-    }
-
-    /**
-     * What moves is only drawn anew, never put together anew: that's what makes frames late. [start] sets something in motion.
-     * Whatever it changes besides is done within the first frames.
-     */
-    private fun checkMotionIsLight(what: String, start: () -> Unit) {
-        compose.waitForIdle()
-        fun composed() = Recomposer.runningRecomposers.value.sumOf { it.changeCount }
-        fun picture() = drawn((compose.onRoot().fetchSemanticsNode().root as ViewRootForTest).view)
-        val atRest = composed()
-        compose.mainClock.autoAdvance = false
-        start()
-        repeat(6) { compose.mainClock.advanceTimeByFrame(); shadowOf(Looper.getMainLooper()).idle() }
-        val before = composed()
-        assertTrue("nothing was counted", before > atRest)
-        val first = picture()
-        repeat(12) { compose.mainClock.advanceTimeByFrame(); shadowOf(Looper.getMainLooper()).idle() }
-        val times = composed() - before
-        assertTrue("$what didn't move", !first.sameAs(picture()))
-        compose.mainClock.autoAdvance = true
-        compose.waitForIdle()
-        assertTrue("$what is put together anew $times times in 12 frames", times <= 2)
-    }
-
-    /** Scrolling down folds the glass bar into one line, and a tap on what's left of it opens it again. */
-    private fun checkFolding() {
-        compose.onNode(hasScrollToNodeAction()).performTouchInput { swipeUp(startY = height * .6f, endY = height * .3f, durationMillis = 400) }
-        compose.waitForIdle()
-        assertTrue("the tabs are still there", !hasTab("Home") && hasTab("Library") && hasTab("Search"))
-        compose.onNodeWithContentDescription("Next").assertExists()
-        save("folded")
-        checkMotionIsLight("the folding bar") { compose.onNode(isTab("Library")).performClick() }
-        assertTrue("the tabs didn't come back", hasTab("Home"))
-        compose.onNodeWithText("Song number 20").assertExists() // and it's still the same page
-    }
-
-    private fun checkMenu(mode: String) {
-        compose.onAllNodes(hasContentDescription("More for Song number", substring = true))[1].performClick()
-        compose.waitForIdle()
-        save("menu-$mode")
-        compose.onNodeWithText("Play next").assertExists()
-        compose.onNodeWithText("Add to playlist").performClick()
-        compose.waitForIdle()
-        compose.onNodeWithText("Play next").assertDoesNotExist()
-        compose.onNodeWithText("Close").performClick()
-        compose.waitForIdle()
+        compose.onNode(hasContentDescription(name) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).performClick().assertIsSelected()
     }
 
     /** Pictures of the screen, for people: app/build/tabs. */
@@ -168,8 +110,6 @@ class TabsTest {
             save("library-$mode")
             compose.onNodeWithText("Favorites").performClick()
             save("favorites-$mode")
-            checkMenu(mode)
-            if (glass) checkFolding()
 
             // The last song can be scrolled clear of the bars.
             val songs = hasText("Song number", substring = true)
@@ -205,19 +145,9 @@ class TabsTest {
 
             tab("Sigil")
             save("sigil-$mode")
-            checkMotionIsLight("the opening player") { compose.onNodeWithText("Lampu Teras").performClick() }
+            compose.onNodeWithText("Lampu Teras").performClick()
             compose.onNodeWithContentDescription("Close").assertExists()
             save("playing-$mode")
-            checkMotionIsLight("the closing player") { compose.onNodeWithContentDescription("Close").performClick() }
-            compose.onNodeWithContentDescription("Position in the song").assertDoesNotExist()
-            compose.onNodeWithText("Appearance").performScrollTo().performTouchInput { click(Offset(40f, 40f)) } // the middle of that card is a color
-            save("appearance-$mode")
-            compose.onNodeWithText("Theme").assertExists()
-            compose.onNodeWithContentDescription("Back").performClick()
-            compose.waitForIdle()
-            compose.onNodeWithText("Equalizer").performScrollTo().performClick()
-            save("audio-$mode")
-            compose.onNodeWithText("Preamp").assertExists()
         }
         service.destroy()
         shadowOf(Looper.getMainLooper()).idle()

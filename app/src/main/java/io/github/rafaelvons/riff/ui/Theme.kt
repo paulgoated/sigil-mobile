@@ -10,9 +10,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -58,9 +58,7 @@ import coil3.request.crossfade
 import coil3.toBitmap
 import io.github.rafaelvons.riff.R
 import io.github.rafaelvons.riff.SigilApp
-import io.github.rafaelvons.riff.data.Wave
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
 /** Accent: from the current look (artwork, wallpaper or picked). */
@@ -100,19 +98,6 @@ private fun strongest(cover: Bitmap): Color? {
     val palette = Palette.from(cover).generate()
     val swatch = palette.vibrantSwatch ?: palette.lightVibrantSwatch ?: palette.darkVibrantSwatch ?: palette.dominantSwatch
     return swatch?.let { Color(it.rgb) }
-}
-
-/** The strongest color of a cover, for what's drawn around it. */
-@Composable
-fun rememberTone(url: String?): Color {
-    val context = LocalContext.current
-    val none = LocalLook.current.accent
-    val tone by produceState(url?.let { tones[it] }, url) { value = url?.let { u -> tones[u] ?: smallCover(context, u, 96)?.let { withContext(Dispatchers.Default) { strongest(it) } }?.also { tones[u] = it } } }
-    return tone ?: none
-}
-
-private val tones = object : LinkedHashMap<String, Color>(64, 0.75f, true) {
-    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Color>?) = size > 64
 }
 
 @Composable
@@ -211,8 +196,8 @@ fun Modifier.fadeEdges(edge: Dp): Modifier = this
 
 @Composable
 fun Artwork(url: String?, modifier: Modifier = Modifier, size: Dp? = null, radius: Dp = 10.dp) {
-    Box((if (size != null) modifier.size(size) else modifier.aspectRatio(1f)).clip(rounded(radius)).background(SigilColors.tray), Alignment.Center) {
-        if (url == null) Icon(Glyphs.Wave, null, Modifier.fillMaxSize(0.4f), tint = SigilColors.fog)
+    Box((if (size != null) modifier.size(size) else modifier.aspectRatio(1f)).clip(rounded(radius)).background(SigilColors.raise), Alignment.Center) {
+        Icon(Icons.Rounded.MusicNote, null, tint = SigilColors.fog)
         CoverImage(url, Modifier.matchParentSize())
     }
 }
