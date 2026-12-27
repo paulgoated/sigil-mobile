@@ -42,7 +42,9 @@ class SleepTimerTest {
         val session = PlaybackService::class.java.getDeclaredField("session").apply { isAccessible = true }.get(service.get()) as MediaSession
         player = session.player as ExoPlayer
         connection = PlayerConnection(app, session.token)
-        pass(100)
+        // It takes a moment, and what's tapped before that does nothing.
+        val controller = PlayerConnection::class.java.getDeclaredField("controller").apply { isAccessible = true }
+        until("It doesn't connect") { controller.get(connection) != null }
         connection.play(List(6) { Track("content://songs/good$it", Source.LOCAL, "good$it", "Artist") })
         until("It doesn't play") { player.isPlaying }
     }
