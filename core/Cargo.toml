@@ -15,7 +15,7 @@ description = "Sigil's platform-independent logic: library, importing, lyrics, s
 
 [dependencies]
 regex = "1"
-serde = { version = "1", features = ["derive"] }
+serde = { version = "1", features = ["derive", "rc"] }
 # Apple Music pages are walked in page order, so object order matters.
 serde_json = { version = "1", features = ["preserve_order"] }
 sha1 = "0.10"

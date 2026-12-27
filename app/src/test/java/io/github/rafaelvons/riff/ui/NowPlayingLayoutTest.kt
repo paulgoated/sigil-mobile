@@ -15,6 +15,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -38,6 +43,7 @@ import io.github.rafaelvons.riff.data.Source
 import io.github.rafaelvons.riff.data.Track
 import io.github.rafaelvons.riff.playback.PlaybackService
 import io.github.rafaelvons.riff.playback.PlayerConnection
+import io.github.rafaelvons.riff.playback.SleepTimer
 import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -120,6 +126,50 @@ class NowPlayingLayoutTest {
         compose.onNodeWithContentDescription("Close").assertExists()
     }
 
+    /** The sleep timer from the ⋯ menu, with pictures of it. */
+    private fun sleep(name: String, dark: Boolean, font: Float = 1f) {
+        show(name, dark = dark, font = font)
+        fun open(item: String) {
+            compose.onNodeWithContentDescription("More").performClick()
+            compose.waitForIdle()
+            save("$name-menu")
+            compose.onNodeWithText(item).performClick()
+            compose.waitForIdle()
+        }
+        open("Sleep timer")
+        save("$name-off")
+        compose.onNodeWithText("30 min").performScrollTo().performClick()
+        assertEquals(30, (SleepTimer.plan.value as SleepTimer.At).minutes)
+        compose.onNodeWithText("30 min").assertIsSelected()
+        compose.waitForIdle()
+        save("$name-on")
+        compose.onNodeWithText("+10 min").performScrollTo().performClick()
+        assertEquals(40, (SleepTimer.plan.value as SleepTimer.At).minutes)
+        compose.onNodeWithText("End of song").performScrollTo().performClick()
+        assertEquals(SleepTimer.SongEnd, SleepTimer.plan.value)
+        compose.onNodeWithText("Turn off").performScrollTo().performClick()
+        assertEquals(null, SleepTimer.plan.value)
+
+        compose.onNodeWithText("Custom").performScrollTo().performClick()
+        compose.onNodeWithText("Start 1 h 30 min").assertExists()
+        fun turn(wheel: String, to: Float) { compose.onNodeWithContentDescription(wheel).performSemanticsAction(SemanticsActions.SetProgress) { it(to) }; compose.waitForIdle() }
+        turn("Hours", 0f)
+        turn("Minutes", 0f)
+        compose.onNodeWithText("Start").performScrollTo().assertIsNotEnabled()
+        turn("Hours", 2f)
+        turn("Minutes", 45f)
+        save("$name-custom")
+        // By finger. At its end it stays there, and so does the sheet.
+        repeat(3) { compose.onNodeWithContentDescription("Hours").performTouchInput { swipeDown() }; compose.waitForIdle() }
+        compose.onNodeWithText("Start 45 min").performScrollTo().performClick()
+        assertEquals(45, (SleepTimer.plan.value as SleepTimer.At).minutes)
+        compose.onNodeWithText("Custom").assertIsNotSelected()
+    }
+
+    @Test @Config(qualifiers = "w390dp-h820dp-xhdpi") fun sleepTimer() = sleep("sleep-dark", dark = true)
+    @Test @Config(qualifiers = "w390dp-h820dp-xhdpi") fun sleepTimerLight() = sleep("sleep-light", dark = false)
+    @Test @Config(qualifiers = "w320dp-h480dp-xhdpi") fun sleepTimerSmall() = sleep("sleep-small", dark = true, font = 1.5f)
+
     @Test @Config(qualifiers = "w390dp-h820dp-xhdpi") fun darkCover() = onCover("cover-dark", dark = true)
     @Test @Config(qualifiers = "w390dp-h820dp-xhdpi") fun lightCover() = onCover("cover-light", dark = false)
     @Test @Config(qualifiers = "w740dp-h340dp-land-xhdpi") fun landscapeCover() = onCover("cover-land", dark = true)
@@ -134,10 +184,12 @@ class NowPlayingLayoutTest {
 
     private fun show(name: String, font: Float = 1f, ui: Float = 1f, dark: Boolean = true) {
         val (look, scheme) = buildLook(Appearance(), dark, Color(0xFFB9A3FF), null)
+        val overlays = Overlays()
         compose.setContent {
             val d = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(d.density * ui, font), LocalMinimumInteractiveComponentSize provides 48.dp / ui) {
+            CompositionLocalProvider(LocalOverlays provides overlays, LocalDensity provides Density(d.density * ui, font), LocalMinimumInteractiveComponentSize provides 48.dp / ui) {
                 SigilTheme(look, scheme) { NowPlayingScreen(player) {} }
+                OverlayHost(overlays)
             }
         }
         save(name)
