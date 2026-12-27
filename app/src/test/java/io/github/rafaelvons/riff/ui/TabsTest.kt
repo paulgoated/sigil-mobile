@@ -42,6 +42,7 @@ import io.github.rafaelvons.riff.playback.PlaybackService
 import io.github.rafaelvons.riff.playback.toMediaItem
 import java.io.File
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -231,5 +232,14 @@ class TabsTest {
     @Test fun tabsKeepWhatYouDid() {
         check(glass = true, mode = "dark")
         check(glass = false, mode = "light")
+    }
+
+    /** A list can't have two rows that go by the same name. */
+    @Test fun everyRowHasAKeyOfItsOwn() {
+        val songs = listOf("a", "b", "a", "a#2", "a").map { Track(it, Source.YT, "", "") }
+        val keys = rowKeys(songs)
+        assertEquals(keys.size, keys.toSet().size)
+        // Another song on top changes no other key.
+        assertEquals(keys, rowKeys(listOf(Track("new", Source.YT, "", "")) + songs).drop(1))
     }
 }

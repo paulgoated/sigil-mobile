@@ -131,8 +131,9 @@ fun LyricsPoster(
                 Column(Modifier.fillMaxSize().padding(top = picture).navigationBarsPadding().padding(start = PageSide, end = PageSide, bottom = 12.dp)) {
                     Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), Arrangement.SpaceBetween) {
                         val times = LocalTextStyle.current.copy(fontSize = 13.sp, fontFeatureSettings = "tnum")
-                        Text(formatClock(player.position), color = look.bone, style = times)
-                        Text(if (player.duration > 0) "-" + formatClock((player.duration - player.position).coerceAtLeast(0.0)) else "--:--", color = look.bone, style = times)
+                        val at by remember(player) { derivedStateOf { player.position.toLong().toDouble() } } // changes once a second
+                        Text(formatClock(at), color = look.bone, style = times)
+                        Text(if (player.duration > 0) "-" + formatClock((player.duration - at).coerceAtLeast(0.0)) else "--:--", color = look.bone, style = times)
                     }
                     Box(Modifier.weight(1f).fillMaxWidth().testTag("lyrics")) {
                         val lines = lyrics.lines

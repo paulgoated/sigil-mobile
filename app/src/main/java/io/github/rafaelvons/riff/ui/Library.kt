@@ -15,13 +15,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -199,17 +199,50 @@ fun ShelfScreen(shelf: Shelf, player: PlayerConnection, openFolder: (FolderPage)
 internal fun Songs(
     title: String, tracks: List<Track>, player: PlayerConnection, onBack: () -> Unit, emptyTitle: String, emptyBody: String,
     note: String = songCount(tracks.size), button: @Composable () -> Unit = {}, above: LazyListScope.() -> Unit = {},
-) = Page(title, onBack, buttons = { button() }) {
-    above()
-    if (tracks.isEmpty()) item { EmptyState(emptyTitle, emptyBody, Modifier.fillParentMaxHeight(0.6f)) }
-    else {
-        item {
-            Column(Modifier.padding(start = PageSide, end = PageSide, top = 4.dp, bottom = 10.dp)) {
-                Text(note, color = SigilColors.fog, fontSize = 15.sp, fontWeight = FontWeight.Normal)
-                PlayShuffle(tracks, player, Modifier.padding(top = 14.dp))
+) {
+    val rows = rememberRows(tracks)
+    Page(title, onBack, buttons = { button() }) {
+        above()
+        if (tracks.isEmpty()) item { EmptyState(emptyTitle, emptyBody, Modifier.fillParentMaxHeight(0.6f)) }
+        else {
+            item {
+                Column(Modifier.padding(start = PageSide, end = PageSide, top = 4.dp, bottom = 10.dp)) {
+                    Text(note, color = SigilColors.fog, fontSize = 15.sp, fontWeight = FontWeight.Normal)
+                    PlayShuffle(tracks, player, Modifier.padding(top = 14.dp))
+                }
             }
+            songRows(tracks, rows, player)
         }
-        itemsIndexed(tracks, key = { i, t -> "$i-${t.key}" }) { i, track -> TrackRow(track, player) { player.play(tracks, i) } }
+    }
+}
+
+/** The songs a list has now. Its rows look here when they're tapped, so a song more or less doesn't touch the others. */
+internal class Rows(val removes: Boolean) {
+    var tracks: List<Track> = emptyList()
+    var onRemove: ((Int) -> Unit)? = null
+
+    fun play(track: Track, player: PlayerConnection) { at(track)?.let { player.play(tracks, it) } }
+    fun remove(track: Track) { at(track)?.let { onRemove?.invoke(it) } }
+    private fun at(track: Track) = tracks.indexOfFirst { it === track }.takeIf { it >= 0 }
+}
+
+@Composable
+internal fun rememberRows(tracks: List<Track>, onRemove: ((Int) -> Unit)? = null): Rows =
+    remember { Rows(onRemove != null) }.also { SideEffect { it.tracks = tracks; it.onRemove = onRemove } }
+
+/** Each row goes by its song. One that's there twice gets a number. */
+internal fun rowKeys(tracks: List<Track>): List<String> {
+    val seen = HashSet<String>(tracks.size * 2)
+    return tracks.map { t -> if (seen.add(t.key)) t.key else generateSequence(2) { it + 1 }.map { "${t.key}#$it" }.first(seen::add) }
+}
+
+private fun LazyListScope.songRows(tracks: List<Track>, rows: Rows, player: PlayerConnection) {
+    val keys = rowKeys(tracks)
+    items(tracks.size, key = { keys[it] }) { i ->
+        val track = tracks[i]
+        val play = remember(rows, track, player) { { rows.play(track, player) } }
+        val remove = remember(rows, track) { if (rows.removes) ({ rows.remove(track) }) else null }
+        TrackRow(track, player, onRemove = remove, onClick = play)
     }
 }
 
@@ -232,6 +265,7 @@ fun PlaylistScreen(id: String, player: PlayerConnection, onAdd: () -> Unit, onBa
     val note = if (p.tracks.isEmpty()) "No songs yet. Use ⋯ → Add to playlist on any song."
         else songCount(p.tracks.size) + if (total > 0) " · ${formatClock(total)}" else ""
     val glass = LocalLook.current.glass
+    val rows = rememberRows(p.tracks) { library.removeFromPlaylist(id, it) }
     val covers = rememberCovers(p.tracks)
     val screen = LocalConfiguration.current
     val high = minOf(screen.screenWidthDp.dp, screen.screenHeightDp.dp * 0.47f)
@@ -256,9 +290,7 @@ fun PlaylistScreen(id: String, player: PlayerConnection, onAdd: () -> Unit, onBa
                 RoundButton(Glyphs.Download, "Download all", size = 48.dp, onClick = ::download)
             }
         }
-        itemsIndexed(p.tracks, key = { i, t -> "$i-${t.key}" }) { i, track ->
-            TrackRow(track, player, onRemove = { library.removeFromPlaylist(p.id, i) }) { player.play(p.tracks, i) }
-        }
+        songRows(p.tracks, rows, player)
     }
 
     if (renaming) NameDialog("Rename playlist", p.name, "Save", onDismiss = { renaming = false }) { name ->
