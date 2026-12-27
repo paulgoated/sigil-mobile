@@ -28,8 +28,9 @@ import math, struct, wave
 w = wave.open("tone.wav", "wb"); w.setnchannels(1); w.setsampwidth(2); w.setframerate(8000)
 w.writeframes(b"".join(struct.pack("<h", int(3000 * math.sin(i / 3))) for i in range(8000 * 90))); w.close()
 PY
-# The list has the newest first, and "Tone 1" has to be in sight.
-for i in $(seq 12 -1 1); do adb push tone.wav "/sdcard/Music/Tone $i.wav" > /dev/null; done
+# The list has the newest first, and "Tone 1" has to be in sight. Android counts in whole seconds, so it goes a bit later.
+for i in $(seq 12 -1 2); do adb push tone.wav "/sdcard/Music/Tone $i.wav" > /dev/null; done
+sleep 2; adb push tone.wav "/sdcard/Music/Tone 1.wav" > /dev/null
 adb shell content call --uri content://media --method scan_volume --arg external_primary > /dev/null
 adb shell pm grant $PKG android.permission.READ_MEDIA_AUDIO
 }
@@ -68,13 +69,17 @@ songs
 adb shell am force-stop $PKG
 adb shell am start -W -n $PKG/$NS.MainActivity; sleep 5
 tap Library; tap "On this phone"
-tap "Tone 1"; sleep 2; shot 5-list
+tap "Tone 1" || { shot 5-list; echo "::error::The songs on the phone don't show up."; exit 1; }
+sleep 2; shot 5-list
+# "state=3" or "state=PLAYING(3)", whichever way this Android writes it.
+adb shell dumpsys media_session | grep -A15 "$PKG" | grep -qE "state=(PLAYING\()?3" || { echo "::error::The song doesn't play."; exit 1; }
 adb shell input swipe 500 1500 500 1100 300; sleep 2; shot 6-list-scrolled
 # That folded the bar, and a tap on what is left of it opens it again.
 tap Library last
 tap Home; tap Library; shot 7-list-again
 tap "Tone 1" last; shot 8-playing
-tap Queue; shot 9-queue
+tap Queue || { echo "::error::Now Playing doesn't open."; exit 1; }
+shot 9-queue
 tap Lyrics; shot 9-lyrics
 adb logcat -d > shots/logcat.txt
 # only our own crashes count, not those of other apps on the emulator
