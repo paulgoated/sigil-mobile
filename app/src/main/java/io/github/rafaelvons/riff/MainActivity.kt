@@ -135,6 +135,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         player.visible = false
+        // The app may be ended any time from now on.
+        Thread { SigilApp.instance.library.flush() }.start()
         super.onStop()
     }
 

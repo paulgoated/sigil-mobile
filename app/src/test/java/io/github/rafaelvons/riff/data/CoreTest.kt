@@ -58,6 +58,7 @@ class CoreTest {
         library.moveInPlaylist(p.id, 1, 0)
         library.renamePlaylist(p.id, "Pagi")
         library.deletePlaylist(library.createPlaylist("Other").id)
+        library.flush()
 
         for (l in listOf(library, Library(context))) {
             assertEquals(listOf(a), l.favorites.value)

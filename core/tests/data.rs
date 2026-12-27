@@ -1,11 +1,12 @@
 use sigil_core::http::{Http, Request, Response};
 use sigil_core::importer::{self, Wanted};
-use sigil_core::library::Library;
+use sigil_core::library::{Edit, Library};
 use sigil_core::models::{Source, Track};
 use sigil_core::{cloud::Cloud, lyrics, translator, wave, Error, Result};
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 fn wanted(title: &str, artist: &str, seconds: Option<f64>) -> Wanted {
     Wanted { title: title.into(), artist: artist.into(), seconds }
@@ -139,21 +140,89 @@ fn library_survives_a_restart() {
     let file = folder().join("library.json");
     let (a, b) = (track(Source::Ytm, "a"), track(Source::Yt, "a"));
     let mut lib = Library::open(&file);
-    lib.toggle_favorite(&a).unwrap();
+    lib.toggle_favorite(&a);
     for t in [&a, &b, &a] {
-        lib.record_play(t).unwrap();
+        lib.record_play(t);
     }
-    let id = lib.create_playlist("  ", vec![a.clone(), a.clone()]).unwrap();
-    assert!(lib.add_to_playlist(&id, &b).unwrap());
-    assert!(!lib.add_to_playlist(&id, &b).unwrap());
-    lib.move_in_playlist(&id, 1, 0).unwrap();
-    lib.move_in_playlist(&id, 0, 9).unwrap();
+    let id = lib.create_playlist("  ", vec![a.clone(), a.clone()]).id.clone();
+    assert_eq!(lib.add_to_playlist(&id, &b), Edit { put: Some(1), ..Default::default() });
+    assert_eq!(lib.add_to_playlist(&id, &b), Edit::default());
+    assert_eq!(lib.move_in_playlist(&id, 1, 0), Edit { out: vec![1], put: Some(0), keep: None });
+    assert_eq!(lib.move_in_playlist(&id, 0, 9), Edit::default());
+    lib.flush().unwrap();
 
     let lib = Library::open(&file);
-    assert_eq!(lib.favorites(), std::slice::from_ref(&a));
-    assert_eq!(lib.history(), [a.clone(), b.clone()]);
+    assert_eq!(songs(lib.favorites()), [&a]);
+    assert_eq!(songs(lib.history()), [&a, &b]);
     let p = lib.playlist(&id).unwrap();
-    assert_eq!((p.name.as_str(), &p.tracks[..]), ("New playlist", &[b, a][..]));
+    assert_eq!((p.name.as_str(), songs(&p.tracks)), ("New playlist", vec![&b, &a]));
+}
+
+fn songs(list: &[Arc<Track>]) -> Vec<&Track> {
+    list.iter().map(|t| &**t).collect()
+}
+
+/// Changes arrive in the file by themselves within a second and a bit, many of them in one go.
+#[test]
+fn saves_by_itself() {
+    let dir = folder();
+    let file = dir.join("library.json");
+    let mut lib = Library::open(&file);
+    let start = Instant::now();
+    let mut writes = Vec::new();
+    // Changes all the time: it may not wait for a quiet moment forever.
+    for i in 0.. {
+        lib.record_play(&track(Source::Yt, &i.to_string()));
+        std::thread::sleep(Duration::from_millis(20));
+        let now = std::fs::read(&file).unwrap_or_default();
+        if writes.last() != Some(&now) && !now.is_empty() {
+            writes.push(now);
+        }
+        if start.elapsed() > Duration::from_millis(1500) {
+            break;
+        }
+    }
+    assert_eq!(writes.len(), 1, "written once in a second and a half");
+    // The last one waits for a quiet moment.
+    std::thread::sleep(Duration::from_millis(700));
+    assert_eq!(songs(Library::open(&file).history()), songs(lib.history()));
+}
+
+#[test]
+fn closing_writes_what_is_left_and_a_full_disk_is_told() {
+    let file = folder().join("library.json");
+    let a = track(Source::Ytm, "a");
+    let mut lib = Library::open(&file);
+    lib.toggle_favorite(&a);
+    drop(lib);
+    assert_eq!(songs(Library::open(&file).favorites()), [&a]);
+
+    let gone = folder().join("gone").join("library.json");
+    let mut lib = Library::open(&gone);
+    lib.toggle_favorite(&a);
+    assert!(lib.flush().is_err());
+    assert_eq!(songs(lib.favorites()), [&a]);
+    // The next save has everything again.
+    std::fs::create_dir_all(gone.parent().unwrap()).unwrap();
+    lib.record_play(&a);
+    lib.flush().unwrap();
+    assert_eq!(songs(Library::open(&gone).favorites()), [&a]);
+}
+
+#[test]
+fn tells_what_changed() {
+    let mut lib = Library::open(folder().join("library.json"));
+    let t: Vec<Track> = (0..201).map(|i| track(Source::Yt, &i.to_string())).collect();
+    for t in &t[..200] {
+        lib.record_play(t);
+    }
+    // One song more than it keeps: the oldest goes.
+    assert_eq!(lib.record_play(&t[200]), Edit { out: vec![], put: Some(0), keep: Some(200) });
+    assert_eq!((lib.history().len(), &lib.history()[199].id), (200, &t[1].id));
+    assert_eq!(lib.record_play(&t[100]).out, [100]);
+    assert_eq!(lib.toggle_favorite(&t[0]), Edit { put: Some(0), ..Default::default() });
+    assert_eq!(lib.toggle_favorite(&t[0]), Edit { out: vec![0], ..Default::default() });
+    assert_eq!(lib.add_to_playlist("gone", &t[0]), Edit::default());
 }
 
 #[test]

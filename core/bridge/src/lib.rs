@@ -79,21 +79,21 @@ fn answer<'l>(
     env: &mut JNIEnv<'l>,
     name: &JString,
     args: &JByteArray,
-    f: impl FnOnce(&mut JNIEnv<'l>, &str, Args) -> Result<Value>,
+    f: impl FnOnce(&mut JNIEnv<'l>, &str, Args) -> Result<String>,
 ) -> jbyteArray {
     let result = catch_unwind(AssertUnwindSafe(|| {
         let name: String = env.get_string(name).map_err(java)?.into();
         let args = env.convert_byte_array(args).map_err(java)?;
         let args = serde_json::from_slice(&args).map_err(|e| Error(format!("Bad arguments for {name}: {e}")))?;
-        f(env, &name, Args(args))
+        f(env, &name, args)
     }));
     let packed = match result {
-        Ok(Ok(value)) => json!({ "ok": value }),
-        Ok(Err(e)) => json!({ "error": e.0 }),
-        Err(_) => json!({ "error": "Something went wrong inside Sigil." }),
+        Ok(Ok(json)) => format!("{{\"ok\":{json}}}"),
+        Ok(Err(e)) => json!({ "error": e.0 }).to_string(),
+        Err(_) => json!({ "error": "Something went wrong inside Sigil." }).to_string(),
     };
     // Null only when Java is out of memory, which it then reports itself.
-    env.byte_array_from_slice(packed.to_string().as_bytes()).map_or(std::ptr::null_mut(), |a| a.into_raw())
+    env.byte_array_from_slice(packed.as_bytes()).map_or(std::ptr::null_mut(), |a| a.into_raw())
 }
 
 #[no_mangle]

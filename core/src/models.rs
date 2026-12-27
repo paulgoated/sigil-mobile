@@ -71,16 +71,6 @@ impl Track {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Playlist {
-    pub id: String,
-    pub name: String,
-    #[serde(default)]
-    pub tracks: Vec<Track>,
-    #[serde(default = "now_millis")]
-    pub created: i64,
-}
-
 /// Keeps the first of each song.
 pub fn distinct(tracks: impl IntoIterator<Item = Track>) -> Vec<Track> {
     let mut seen = HashSet::new();

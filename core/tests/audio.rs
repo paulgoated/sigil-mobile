@@ -151,3 +151,23 @@ fn never_wraps_around_when_too_loud() {
     eq.process(&mut after);
     assert!(before.iter().zip(&after).all(|(&a, &b)| i32::from(a) * i32::from(b) >= 0));
 }
+
+/// Stereo has a way of its own through the equalizer: it has to sound like the other one.
+#[test]
+fn stereo_sounds_like_any_other() {
+    let mut settings = Settings { enabled: true, preamp_db: 3.0, normalize: true, ..Default::default() };
+    settings.gains = [6.0, 0.0, -4.0, 2.0, 0.0, 1.0, -1.0, 3.0, 0.0, 12.0];
+    let left = sine(440.0, 0.8);
+    let right = sine(97.0, 0.3);
+    let (mut two, mut three) = (Equalizer::new(48000, 2), Equalizer::new(48000, 3));
+    let mut stereo: Vec<i16> = left.chunks(2).zip(right.chunks(2)).flat_map(|(l, r)| [l[0], r[0]]).collect();
+    let mut more: Vec<i16> = stereo.chunks(2).flat_map(|f| [f[0], f[1], 0]).collect();
+    for (round, (a, b)) in stereo.chunks_mut(9600).zip(more.chunks_mut(14400)).enumerate() {
+        settings.gains[4] = round as f32; // changed while playing
+        two.set(settings);
+        three.set(settings);
+        two.process(a);
+        three.process(b);
+    }
+    assert!(stereo.chunks(2).zip(more.chunks(3)).all(|(a, b)| a == &b[..2]));
+}

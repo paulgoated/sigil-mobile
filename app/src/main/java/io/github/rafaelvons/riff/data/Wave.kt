@@ -36,8 +36,9 @@ class Wave(@Suppress("unused") private val context: Context) {
         _error.value = null
         scope.launch {
             try {
-                val history = app.library.history.value
-                val liked = app.library.favorites.value.shuffled()
+                // As much as the core looks at. Big libraries would take a while to hand over.
+                val history = app.library.history.value.filter { it.supportsRadio }.take(30)
+                val liked = app.library.favorites.value.filter { it.supportsRadio }.shuffled().take(2)
                 val seeds = Core.ask<List<Track>>("wave.seeds", "history" to json(history), "liked" to json(liked))
                 val lists: List<List<Track>> = if (seeds.isEmpty()) {
                     listOf(backend.search("top hits", Source.YTM))

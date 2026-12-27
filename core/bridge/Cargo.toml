@@ -12,5 +12,5 @@ crate-type = ["cdylib"]
 [dependencies]
 jni = "0.21"
 serde = "1"
-serde_json = "1"
+serde_json = { version = "1", features = ["raw_value"] }
 sigil-core = { path = ".." }

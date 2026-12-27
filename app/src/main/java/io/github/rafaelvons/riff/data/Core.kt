@@ -3,9 +3,7 @@ package io.github.rafaelvons.riff.data
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -40,25 +38,31 @@ object Core {
     @JvmStatic external fun equalizerProcess(eq: Long, samples: ByteBuffer, bytes: Int)
 
     @Serializable
-    private data class Answer(val ok: JsonElement = JsonNull, val error: String? = null)
+    @PublishedApi
+    internal class Answer<T>(val ok: T? = null, val error: String? = null)
 
     inline fun <reified T> json(value: T): JsonElement = CloudClient.json.encodeToJsonElement(value)
 
     /** Runs a function of the core. Blocks: anything that needs a [host] belongs off the main thread. */
     inline fun <reified T> ask(name: String, vararg args: Pair<String, JsonElement>, host: Host? = null): T =
-        CloudClient.json.decodeFromJsonElement(ask(name, JsonObject(args.toMap()), host))
+        read(answer(name, JsonObject(args.toMap()), host))
 
-    fun ask(name: String, args: JsonObject, host: Host?): JsonElement = open(call(name, args.bytes(), host))
+    inline fun <reified T> askLibrary(library: Long, name: String, vararg args: Pair<String, JsonElement>): T =
+        read(libraryAnswer(library, name, JsonObject(args.toMap())))
 
-    fun askLibrary(library: Long, name: String, args: JsonObject): JsonElement = open(libraryCall(library, name, args.bytes()))
+    @PublishedApi internal fun answer(name: String, args: JsonObject, host: Host?): String = call(name, args.bytes(), host).decodeToString()
+
+    @PublishedApi internal fun libraryAnswer(library: Long, name: String, args: JsonObject): String =
+        libraryCall(library, name, args.bytes()).decodeToString()
+
+    /** Straight from the text into what it has to be: big libraries go through here. */
+    @PublishedApi internal inline fun <reified T> read(answer: String): T {
+        val a = CloudClient.json.decodeFromString<Answer<T>>(answer)
+        a.error?.let { throw IOException(it) }
+        return a.ok as T
+    }
 
     private fun JsonElement.bytes() = toString().encodeToByteArray()
-
-    private fun open(bytes: ByteArray): JsonElement {
-        val answer = CloudClient.json.decodeFromString<Answer>(bytes.decodeToString())
-        answer.error?.let { throw IOException(it) }
-        return answer.ok
-    }
 
     @Serializable
     private data class HttpRequest(val url: String, val headers: List<List<String>>, val body: String? = null)
@@ -98,7 +102,7 @@ object Core {
             val answer = try {
                 Answer(block())
             } catch (e: Exception) {
-                Answer(error = e.message ?: "No connection.")
+                Answer<JsonElement>(error = e.message ?: "No connection.")
             }
             return json(answer).bytes()
         }
