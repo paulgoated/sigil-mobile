@@ -10,15 +10,20 @@ import android.util.Log
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.neverEqualPolicy
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
@@ -26,23 +31,30 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toIntSize
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlinx.coroutines.flow.map
 
 /** What's behind the glass. Compose can't read the pixels below a panel, so they're recorded here and drawn again in it. */
 class GlassBackdrop(internal val layer: GraphicsLayer) {
-    internal var origin by mutableStateOf(Offset.Zero)
+    internal var place by mutableStateOf<LayoutCoordinates?>(null, neverEqualPolicy())
 }
 
 /** The backdrop for [glass], or null where panels are solid. */
@@ -60,10 +72,11 @@ fun rememberGlassBackdrop(on: Boolean): GlassBackdrop? {
     return remember(layer, on) { if (on && glassSupported) GlassBackdrop(layer) else null }
 }
 
-/** Records this for the panels in front of it. Those have to be next to it, not inside. */
-fun Modifier.behindGlass(glass: GlassBackdrop?): Modifier = if (glass == null) this else this
-    .onGloballyPositioned { glass.origin = it.positionInRoot() }
+/** Records this for the panels in front of it, while there are [any]. Those have to be next to it, not inside. */
+fun Modifier.behindGlass(glass: GlassBackdrop?, any: () -> Boolean = { true }): Modifier = if (glass == null) this else this
+    .onGloballyPositioned { glass.place = it }
     .drawWithContent {
+        if (!any()) return@drawWithContent drawContent()
         glass.layer.record { this@drawWithContent.drawContent() }
         drawLayer(glass.layer)
     }
@@ -75,9 +88,12 @@ val SigilColors.onGlass: Color @Composable get() = LocalLook.current.bone.copy(a
 val SigilColors.glassAccent: Color
     @Composable get() {
         val look = LocalLook.current
-        val limit = glassLimit(look)
-        val a = look.accent.luminance()
-        return if (ratio(a, limit) >= 3f && (a > limit) == look.dark) look.accent else onGlass
+        return remember(look) {
+            val limit = glassLimit(look)
+            val tint = if (look.dark) lerp(look.accent, Color.White, 0.2f) else lerp(look.accent, Color.Black, 0.2f)
+            val a = tint.luminance()
+            if (ratio(a, limit) >= 3f && (a > limit) == look.dark) tint else look.bone.copy(alpha = 1f)
+        }
     }
 
 private fun ratio(a: Float, b: Float) = (maxOf(a, b) + 0.05f) / (minOf(a, b) + 0.05f)
@@ -98,120 +114,170 @@ internal fun glassTint(look: Look): Float {
 }
 
 /**
- * A panel of glass: what's behind it is blurred, richer in color and bent at the rim, red and blue
- * a little differently. Brightness is evened out where text would get hard to read.
- * Without glass it's a plain panel, as solid as Panel opacity says and readable text needs.
+ * A panel of glass: a clear rim that bends what's behind it, red and blue a little differently, around a frosted middle
+ * for text. Brightness is evened out where text would get hard to read. [thick] glass is for menus and sheets.
+ * Without a backdrop, or in solid looks, it's a plain card.
  */
 @Composable
-fun Modifier.glass(shape: RoundedCornerShape): Modifier {
+fun Modifier.glass(shape: RoundedCornerShape, thick: Boolean = false): Modifier {
     val look = LocalLook.current
     val backdrop = LocalGlass.current
-    if (backdrop == null || Build.VERSION.SDK_INT < 31) {
-        val solid = remember(look) { look.pane.copy(alpha = maxOf(look.panel, glassTint(look))) }
+    if (backdrop == null || !look.glass || Build.VERSION.SDK_INT < 31) {
+        val solid = remember(look) { if (look.glass) look.pane.copy(alpha = maxOf(look.panel, glassTint(look))) else look.card }
         return clip(shape).background(solid).border(1.dp, look.line, shape)
     }
-    val pane = rememberGraphicsLayer()
-    val shader = remember { if (Build.VERSION.SDK_INT >= 33) glassShader() else null }
-    // On black there's little to see through, so the panel shows more of its own color.
-    val tint = remember(look) { look.pane.copy(alpha = if (shader == null) glassTint(look) else if (look.base == Color.Black) 0.6f else 0.3f) }
+    val middle = rememberGraphicsLayer()
+    val rim = rememberGraphicsLayer()
+    val rich = Smooth.rich && Build.VERSION.SDK_INT >= 33 && Shaders.ready
+    val tint = remember(look, rich, thick) { look.pane.copy(alpha = if (!rich) glassTint(look) else if (thick) 0.66f else 0.46f) }
     val limit = remember(look) { glassLimit(look) }
-    var origin by remember { mutableStateOf(Offset.Zero) }
-    // The effect is only made again when the panel changes, not every time what's behind it moves.
-    var made by remember(look) { mutableStateOf<Size?>(null) }
+    var place by remember { mutableStateOf<LayoutCoordinates?>(null, neverEqualPolicy()) }
+    // Effects are only made again when the panel changes, not every time what's behind it moves.
+    val made = remember(look, rich, thick) { arrayOf<Any?>(null) }
     return this
-        .shadow(10.dp, shape, clip = false)
+        .shadow(if (look.dark) 12.dp else 8.dp, shape, clip = false)
         .clip(shape)
-        .onGloballyPositioned { origin = it.positionInRoot() }
+        .onGloballyPositioned { place = it }
         .drawWithContent {
-            if (made != size) {
+            val behind = backdrop.place
+            val here = place
+            if (behind == null || here == null || !behind.isAttached || !here.isAttached || size.isEmpty()) return@drawWithContent drawContent()
+            val at = behind.localPositionOf(here, Offset.Zero)
+            if (made[0] != size) {
                 val radius = shape.topStart.toPx(size, this).coerceAtMost(size.minDimension / 2)
-                pane.renderEffect = if (shader != null && Build.VERSION.SDK_INT >= 33) {
-                    bent(shader, size, radius, 22.dp.toPx(), 20.dp.toPx(), 6.dp.toPx(), tint, limit, look.dark)
-                } else blurred(14.dp.toPx())
-                made = size
+                val frost = (if (thick) look.frost * 2.4f + 6f else look.frost).dp.toPx()
+                if (rich && Build.VERSION.SDK_INT >= 33) {
+                    val bezel = 18.dp.toPx().coerceAtMost(size.minDimension / 2)
+                    middle.renderEffect = Shaders.middle(size, radius, density, frost, tint, limit, look.dark)
+                    rim.renderEffect = Shaders.rim(size, radius, bezel, look.refraction * 42.dp.toPx(), look.fringe, tint.copy(alpha = 0.3f))
+                } else middle.renderEffect = blurred(maxOf(frost, 9.dp.toPx()) * 1.6f)
+                made[0] = size
             }
-            pane.record(size.toIntSize()) {
+            val behindIt: DrawScope.() -> Unit = {
                 drawRect(look.base)
-                translate(backdrop.origin.x - origin.x, backdrop.origin.y - origin.y) { drawLayer(backdrop.layer) }
+                translate(-at.x, -at.y) { drawLayer(backdrop.layer) }
             }
-            drawLayer(pane)
-            if (shader == null) drawRect(tint)
+            if (rich) {
+                rim.record(size.toIntSize(), behindIt)
+                drawLayer(rim)
+            }
+            middle.record(size.toIntSize(), behindIt)
+            drawLayer(middle)
+            if (!rich) drawRect(tint)
             drawContent()
-            val glint = if (!look.dark) 0.95f else if (look.base == Color.Black) 0.3f else 0.55f
+            val glint = look.edge * if (look.dark) 1f else 1.3f
             drawOutline(
                 shape.createOutline(size, layoutDirection, this),
                 Brush.linearGradient(
-                    0f to Color.White.copy(alpha = glint), 0.32f to Color.White.copy(alpha = 0.08f),
-                    0.62f to Color.White.copy(alpha = 0.05f), 1f to Color.White.copy(alpha = glint.coerceAtMost(0.6f)),
+                    0f to Color.White.copy(alpha = glint.coerceAtMost(1f)), 0.34f to Color.White.copy(alpha = 0.2f * glint),
+                    0.66f to Color.White.copy(alpha = 0.12f * glint), 1f to Color.White.copy(alpha = 0.7f * glint),
                     start = Offset.Zero, end = Offset(size.width, size.height),
                 ),
                 style = Stroke(2.dp.toPx()), // half of it is outside the shape
             )
+            if (!look.dark) drawOutline(shape.createOutline(size, layoutDirection, this), Color.Black.copy(alpha = 0.1f), style = Stroke(1.dp.toPx()))
         }
 }
 
-/** Null if the phone won't take it, which leaves plain blur. */
-@RequiresApi(33)
-private fun glassShader() = runCatching { RuntimeShader(GLASS) }.onFailure { Log.w("Sigil", "Glass shader failed", it) }.getOrNull()
-
 @RequiresApi(31)
 private fun blurred(radius: Float) = RenderEffect.createColorFilterEffect(
-    ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(1.5f) }),
+    ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(1.6f) }),
     RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP),
 ).asComposeRenderEffect()
 
-@RequiresApi(33)
-private fun bent(
-    shader: RuntimeShader, size: Size, radius: Float, bezel: Float, strength: Float, blur: Float, tint: Color, limit: Float, dark: Boolean,
-): androidx.compose.ui.graphics.RenderEffect {
-    shader.setFloatUniform("size", size.width, size.height)
-    shader.setFloatUniform("radius", radius)
-    shader.setFloatUniform("bezel", bezel)
-    shader.setFloatUniform("strength", strength)
-    shader.setFloatUniform("tint", tint.red, tint.green, tint.blue, tint.alpha)
-    shader.setFloatUniform("limit", limit)
-    shader.setFloatUniform("dark", if (dark) 1f else 0f)
-    return RenderEffect.createChainEffect(
-        RenderEffect.createRuntimeShaderEffect(shader, "content"),
-        RenderEffect.createBlurEffect(blur, blur, Shader.TileMode.CLAMP),
-    ).asComposeRenderEffect()
+/** Compiled once for the whole app: an effect keeps the values it was made with. */
+private object Shaders {
+    private var middle: Any? = null
+    private var rim: Any? = null
+
+    /** False if the phone won't take them, which leaves plain blur. */
+    val ready: Boolean by lazy {
+        Build.VERSION.SDK_INT >= 33 && runCatching { middle = RuntimeShader(MIDDLE); rim = RuntimeShader(RIM) }
+            .onFailure { Log.w("Sigil", "Glass shader failed", it) }.isSuccess
+    }
+
+    @RequiresApi(33)
+    fun middle(size: Size, radius: Float, density: Float, frost: Float, tint: Color, limit: Float, dark: Boolean): androidx.compose.ui.graphics.RenderEffect {
+        val s = middle as RuntimeShader
+        s.setFloatUniform("size", size.width, size.height)
+        s.setFloatUniform("radius", radius)
+        s.setFloatUniform("rim", 2f * density, 13f * density)
+        s.setFloatUniform("tint", tint.red, tint.green, tint.blue, tint.alpha)
+        s.setFloatUniform("limit", limit)
+        s.setFloatUniform("dark", if (dark) 1f else 0f)
+        val effect = RenderEffect.createRuntimeShaderEffect(s, "content")
+        return (if (frost < 1f) effect else RenderEffect.createChainEffect(effect, RenderEffect.createBlurEffect(frost, frost, Shader.TileMode.CLAMP))).asComposeRenderEffect()
+    }
+
+    @RequiresApi(33)
+    fun rim(size: Size, radius: Float, bezel: Float, strength: Float, fringe: Float, tint: Color): androidx.compose.ui.graphics.RenderEffect {
+        val s = rim as RuntimeShader
+        s.setFloatUniform("size", size.width, size.height)
+        s.setFloatUniform("radius", radius)
+        s.setFloatUniform("bezel", bezel)
+        s.setFloatUniform("strength", strength)
+        s.setFloatUniform("fringe", fringe)
+        s.setFloatUniform("tint", tint.red, tint.green, tint.blue, tint.alpha)
+        return RenderEffect.createRuntimeShaderEffect(s, "content").asComposeRenderEffect()
+    }
 }
 
-private const val GLASS = """
+/** How far inside the rounded rectangle [p] is (below 0), and in n which way the nearest edge is. */
+private const val EDGE_OF = """
 uniform shader content;
 uniform float2 size;
-uniform float radius, bezel, strength, limit, dark;
+uniform float radius;
+
+float edge(float2 p, out float2 n) {
+    float2 c = p - size * 0.5;
+    float2 q = abs(c) - (size * 0.5 - radius);
+    n = (q.x > 0.0 && q.y > 0.0) ? normalize(q) : (q.x > q.y ? float2(1.0, 0.0) : float2(0.0, 1.0));
+    n *= float2(c.x < 0.0 ? -1.0 : 1.0, c.y < 0.0 ? -1.0 : 1.0);
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
+}
+"""
+
+/** The frosted middle, fading out towards the rim. */
+private const val MIDDLE = EDGE_OF + """
+uniform float2 rim;
+uniform float limit, dark;
 uniform float4 tint;
 
 float light(float3 c) { return dot(pow(c, float3(2.2)), float3(0.2126, 0.7152, 0.0722)); }
 
 half4 main(float2 p) {
-    // How far inside the rounded rectangle, and which way the nearest edge is.
-    float2 c = p - size * 0.5;
-    float2 q = abs(c) - (size * 0.5 - radius);
-    float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
-    float2 n = (q.x > 0.0 && q.y > 0.0) ? normalize(q) : (q.x > q.y ? float2(1.0, 0.0) : float2(0.0, 1.0));
-    n *= float2(c.x < 0.0 ? -1.0 : 1.0, c.y < 0.0 ? -1.0 : 1.0);
-    float t = clamp(1.0 + d / bezel, 0.0, 1.0);
-    float2 off = -n * t * t * strength;
-    half4 red = content.eval(p + off * 1.18);
-    half4 green = content.eval(p + off);
-    half4 blue = content.eval(p + off * 0.82);
-    float3 g = float3(red.r, green.g, blue.b);
-
+    float2 n;
+    float a = smoothstep(rim.x, rim.y, -edge(p, n));
+    if (a <= 0.0) return half4(0.0);
+    float3 g = content.eval(p).rgb;
     g = clamp(mix(float3(dot(g, float3(0.2126, 0.7152, 0.0722))), g, 1.7), 0.0, 1.0);
     g = mix(g, tint.rgb, tint.a);
-    // A soft light from the top left.
-    g = mix(g, float3(1.0), 0.14 * clamp(1.0 - length(p / size * float2(1.0, 1.4)), 0.0, 1.0));
-
     // Keeps text readable on any cover, without graying what is calm enough already.
     float l = light(g);
     if (dark > 0.5) {
         if (l > limit) g *= pow(limit / l, 1.0 / 2.2);
     } else if (l < limit) {
-        float a = pow(l, 1.0 / 2.2);
-        g = mix(g, float3(1.0), (pow(limit, 1.0 / 2.2) - a) / (1.0 - a));
+        float b = pow(l, 1.0 / 2.2);
+        g = mix(g, float3(1.0), (pow(limit, 1.0 / 2.2) - b) / (1.0 - b));
     }
-    return half4(half3(g), 1.0);
+    return half4(half3(g) * a, a);
+}
+"""
+
+/** The clear rim, which works like a lens. The middle covers the rest, so nothing is worked out there. */
+private const val RIM = EDGE_OF + """
+uniform float bezel, strength, fringe;
+uniform float4 tint;
+
+half4 main(float2 p) {
+    float2 n;
+    float t = clamp(1.0 + edge(p, n) / bezel, 0.0, 1.0);
+    if (t <= 0.0) return half4(tint.rgb, 1.0);
+    float2 off = -n * t * t * strength;
+    float3 g = float3(
+        content.eval(clamp(p + off * (1.0 + fringe * 0.6), float2(0.0), size)).r,
+        content.eval(clamp(p + off, float2(0.0), size)).g,
+        content.eval(clamp(p + off * (1.0 - fringe * 0.6), float2(0.0), size)).b);
+    return half4(half3(mix(g, tint.rgb, tint.a)), 1.0);
 }
 """

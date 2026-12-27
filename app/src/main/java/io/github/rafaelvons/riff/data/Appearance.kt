@@ -6,6 +6,7 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
@@ -24,14 +25,14 @@ data class Appearance(
     /** "classic" (Sigil's own neutrals) or a Material palette style. */
     val palette: String = "classic",
     /** Accent from "cover", "system" (wallpaper, Android 12+) or "custom". */
-    val accentSource: String = "cover",
-    val hue: Float = 265f,
-    val intensity: Float = 0.5f,
+    @EncodeDefault val accentSource: String = "custom",
+    @EncodeDefault val hue: Float = 165f,
+    @EncodeDefault val intensity: Float = 0.66f,
     val brightness: Float = 0.5f,
     /** The colored glow behind everything (the desktop's mesh gradient). */
-    val glow: Float = 0.6f,
+    @EncodeDefault val glow: Float = 0f,
     /** Fill each screen's main button with the accent. */
-    @EncodeDefault val highlight: Boolean = false,
+    @EncodeDefault val highlight: Boolean = true,
     val uiScale: Float = 1f,
     val fontScale: Float = 1f,
     /** "sans" (the same as text) or "serif" (Instrument Serif titles). */
@@ -40,7 +41,16 @@ data class Appearance(
     val corners: Float = 1f,
     val panelOpacity: Float = 0.95f,
     val textOpacity: Float = 1f,
-    @EncodeDefault val amoled: Boolean = true,
+    /** Black instead of near-black. Glass with Sigil's own neutrals is always on black. */
+    @EncodeDefault val amoled: Boolean = false,
+    /** How far glass bends what's behind its rim. */
+    @EncodeDefault val refraction: Float = 0.72f,
+    /** Blur in the middle of glass, in dp. */
+    val frost: Float = 7f,
+    /** How far red and blue come apart at the rim. */
+    val fringe: Float = 0.3f,
+    /** The light along the edge of glass. */
+    val edge: Float = 0.65f,
     val performance: Boolean = false,
     val bgImage: String? = null,
     val bgOpacity: Float = 0.45f,
@@ -65,6 +75,10 @@ data class Appearance(
         corners = corners.coerceIn(0f, 2f),
         panelOpacity = panelOpacity.coerceIn(0.2f, 1f),
         textOpacity = textOpacity.coerceIn(0.5f, 1f),
+        refraction = refraction.coerceIn(0f, 1f),
+        frost = frost.coerceIn(0f, 20f),
+        fringe = fringe.coerceIn(0f, 1f),
+        edge = edge.coerceIn(0f, 1f),
         bgOpacity = bgOpacity.coerceIn(0.05f, 1f),
         bgBlur = bgBlur.coerceIn(0f, 40f),
         coverBrightness = coverBrightness.coerceIn(0.05f, 1f),
@@ -91,8 +105,21 @@ data class Appearance(
             "monochrome" to "Monochrome",
         )
 
-        /** What a look has that doesn't say so, because it was made before Sigil turned black and its titles sans. */
-        private val before = Appearance(highlight = true, displayFont = "serif", amoled = false)
+        /** What a look has that doesn't say so, because it was made before those became other than this. */
+        private val before = Appearance(accentSource = "cover", hue = 265f, intensity = 0.5f, glow = 0.6f, highlight = true, displayFont = "serif", amoled = false)
+
+        /** What was usual before glass could be adjusted. It was always written out, so having it wasn't a choice. */
+        private val usual = mapOf("highlight" to JsonPrimitive(false), "displayFont" to JsonPrimitive("sans"), "amoled" to JsonPrimitive(true))
+
+        /** Reads the look that's in use. If it was the usual one, it follows what's usual now, except for what was changed in it. */
+        fun readOwn(saved: String): Appearance {
+            val look = CloudClient.json.parseToJsonElement(saved).jsonObject
+            return when {
+                "refraction" in look -> CloudClient.json.decodeFromJsonElement<Appearance>(look).sane()
+                usual.all { (k, v) -> look[k] == v } -> CloudClient.json.decodeFromJsonElement<Appearance>(JsonObject(look - usual.keys)).sane()
+                else -> read(look)
+            }
+        }
 
         /** Reads a saved or shared look, also an older one. */
         fun read(look: JsonElement): Appearance =

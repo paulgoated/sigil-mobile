@@ -39,12 +39,12 @@ class Settings(context: Context) {
 
     private fun loadAppearance(): Appearance {
         prefs.getString("appearance", null)?.let { raw ->
-            runCatching { return CloudClient.json.decodeFromString(Appearance.serializer(), raw).sane() }
+            runCatching { return Appearance.readOwn(raw) }
         }
         val hsv = FloatArray(3).also { android.graphics.Color.colorToHSV(prefs.getInt("customAccent", 0xFFB9A4FF.toInt()), it) }
+        val own = prefs.getString("accentMode", "cover") == "custom"
         return Appearance(
-            accentSource = if (prefs.getString("accentMode", "cover") == "custom") "custom" else "cover",
-            hue = hsv[0],
+            hue = if (own) hsv[0] else Appearance().hue,
             bgImage = prefs.getString("backgroundImage", null),
             bgOpacity = 1f - prefs.getFloat("backgroundDim", 0.55f),
         )

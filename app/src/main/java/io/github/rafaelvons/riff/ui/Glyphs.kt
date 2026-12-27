@@ -1,7 +1,7 @@
 package io.github.rafaelvons.riff.ui
 
+import androidx.compose.foundation.layout.width
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -9,72 +9,62 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.dp
 
-/** Sigil's own icons: thick lines and round corners on a 24 by 24 grid. The menus use Material's. */
+/** Sigil's own icons: thin lines on a 24 by 24 grid. */
 object Glyphs {
     private val ink = SolidColor(Color.Black)
 
-    /** [line] is only drawn around, [solid] is filled too, and [cut] is filled with holes where its shapes overlap. */
-    private fun glyph(
-        name: String, line: String? = null, solid: String? = null, cut: String? = null, width: Float = 2.2f, mirror: Boolean = false, w: Float = 24f, h: Float = 24f,
-    ): ImageVector = ImageVector.Builder(name, w.dp, h.dp, w, h, autoMirror = mirror).apply {
-        cut?.let { addPath(addPathNodes(it), PathFillType.EvenOdd, fill = ink) }
-        solid?.let {
-            addPath(addPathNodes(it), fill = ink, stroke = ink, strokeLineWidth = width, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
-        }
-        line?.let { addPath(addPathNodes(it), stroke = ink, strokeLineWidth = width, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) }
-    }.build()
+    /** [line] is only drawn around, [solid] is filled too, and [bold] is a line that's [width] wide. */
+    private fun glyph(name: String, line: String? = null, solid: String? = null, bold: String? = null, width: Float = 1.75f, mirror: Boolean = false): ImageVector =
+        ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f, autoMirror = mirror).apply {
+            fun draw(path: String?, wide: Float, filled: Boolean = false) {
+                if (path != null) addPath(
+                    addPathNodes(path), fill = if (filled) ink else null, stroke = ink, strokeLineWidth = wide, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
+                )
+            }
+            draw(line, 1.75f)
+            draw(solid, 1.75f, filled = true)
+            draw(bold, width)
+        }.build()
 
-    private fun dot(x: Float, y: Float, r: Float) = "M${x - r} ${y}a$r $r 0 1 0 ${2 * r} 0a$r $r 0 1 0 ${-2 * r} 0z"
-
-    private const val LENS = "M15.5 15.5l5 5"
-    private const val SHEET = "M10 3.5h7.5a3 3 0 0 1 3 3V14a3 3 0 0 1-3 3H10a3 3 0 0 1-3-3V6.5a3 3 0 0 1 3-3z"
-    private const val SHEET_BEHIND = "M3.5 7.5V17A3.5 3.5 0 0 0 7 20.5h9.5"
-    private const val NOTE = "M16.65 6.8V12a1.75 1.75 0 1 1-1.3-1.69V9.1l-2.5 0.65v3.35a1.75 1.75 0 1 1-1.3-1.69V7.95a0.6 0.6 0 0 1 0.45-0.58l3.9-1.15a0.6 0.6 0 0 1 0.75 0.58z"
-    private const val HEART = "M12 20.2S3.5 15.3 3.5 9.2A4.7 4.7 0 0 1 12 6.5a4.7 4.7 0 0 1 8.5 2.7c0 6.1-8.5 11-8.5 11z"
-    private const val LOOP = "M4 11V9.5A3.5 3.5 0 0 1 7.5 6H20M17.3 3.3 20 6l-2.7 2.7M20 13v1.5a3.5 3.5 0 0 1-3.5 3.5H4M6.7 20.7 4 18l2.7-2.7"
-
-    val Home = glyph("Home", "M11 3.9 4.5 9.3A2.6 2.6 0 0 0 3.5 11.3V17.5a3 3 0 0 0 3 3H9V16a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v4.5h2.5a3 3 0 0 0 3-3v-6.2a2.6 2.6 0 0 0-1-2L13 3.9a1.6 1.6 0 0 0-2 0z", width = 2f)
-    val HomeOn = glyph("HomeOn", cut = "M11 3.5 4 9.3a2.6 2.6 0 0 0-1 2V18a3 3 0 0 0 3 3h2.5a1 1 0 0 0 1-1v-3.7a1.5 1.5 0 0 1 1.5-1.5h2a1.5 1.5 0 0 1 1.5 1.5V20a1 1 0 0 0 1 1H18a3 3 0 0 0 3-3v-6.7a2.6 2.6 0 0 0-1-2l-7-5.8a1.6 1.6 0 0 0-2 0z")
-    val Search = glyph("Search", dot(10.5f, 10.5f, 6.5f) + LENS)
-    val SearchOn = glyph("SearchOn", dot(10.5f, 10.5f, 6.5f) + LENS, width = 3.1f)
-    val Library = glyph("Library", SHEET + SHEET_BEHIND, cut = NOTE, width = 2f)
-    val LibraryOn = glyph("LibraryOn", SHEET_BEHIND, cut = "M10 2.5h7.5a4 4 0 0 1 4 4V14a4 4 0 0 1-4 4H10a4 4 0 0 1-4-4V6.5a4 4 0 0 1 4-4z$NOTE", width = 2f)
-
-    val Play = glyph("Play", solid = "M8 6v12l10-6z", width = 2.8f)
-    val Pause = glyph("Pause", cut = "M7.3 4.5h1.2a1.7 1.7 0 0 1 1.7 1.7v11.6a1.7 1.7 0 0 1-1.7 1.7H7.3a1.7 1.7 0 0 1-1.7-1.7V6.2a1.7 1.7 0 0 1 1.7-1.7zM15.5 4.5h1.2a1.7 1.7 0 0 1 1.7 1.7v11.6a1.7 1.7 0 0 1-1.7 1.7h-1.2a1.7 1.7 0 0 1-1.7-1.7V6.2a1.7 1.7 0 0 1 1.7-1.7z")
-    val Previous = glyph("Previous", solid = "M20 7.8v8.4L13.9 12zM11.2 7.8v8.4L5.1 12z")
-    val Next = glyph("Next", solid = "M4 7.8v8.4l6.1-4.2zM12.8 7.8v8.4l6.1-4.2z")
-    val Shuffle = glyph("Shuffle", "M3 7h3.2c1.5 0 2.8 0.7 3.7 1.9l4.2 6.2A4.5 4.5 0 0 0 17.8 17H21M3 17h3.2c1.5 0 2.8-0.7 3.7-1.9l0.5-0.8M13.6 9.7l0.5-0.8A4.5 4.5 0 0 1 17.8 7H21M18.5 4.3 21.2 7l-2.7 2.7M18.5 14.3l2.7 2.7-2.7 2.7")
-    val Repeat = glyph("Repeat", LOOP)
-    val RepeatOne = glyph("RepeatOne", LOOP + "M11.2 10.9l1.3-0.8v4.2")
-
-    val Heart = glyph("Heart", HEART)
-    val HeartOn = glyph("HeartOn", solid = HEART)
-    val More = glyph("More", cut = dot(5.3f, 12f, 2.1f) + dot(12f, 12f, 2.1f) + dot(18.7f, 12f, 2.1f))
-    val Lyrics = glyph("Lyrics", "M7 4h10a3.5 3.5 0 0 1 3.5 3.5v6A3.5 3.5 0 0 1 17 17h-4.5L8 20.5V17H7a3.5 3.5 0 0 1-3.5-3.5v-6A3.5 3.5 0 0 1 7 4zM8.5 9h7M8.5 12.5h4")
-    val Queue = glyph("Queue", "M9 6h11M9 12h11M9 18h11M4 6h0.1M4 12h0.1M4 18h0.1")
-    val Audio = glyph("Audio", "M6 4v5.6M6 14.4v5.6M12 4v9.6M12 18.4v1.6M18 4v2.6M18 11.4v8.6" + dot(6f, 12f, 2.4f) + dot(12f, 16f, 2.4f) + dot(18f, 9f, 2.4f))
-    val FullScreen = glyph("FullScreen", "M4 9V6.5A2.5 2.5 0 0 1 6.5 4H9M15 4h2.5A2.5 2.5 0 0 1 20 6.5V9M20 15v2.5a2.5 2.5 0 0 1-2.5 2.5H15M9 20H6.5A2.5 2.5 0 0 1 4 17.5V15")
-
-    val Down = glyph("Down", "m6 9.5 6 6 6-6", width = 2.4f)
-    val Back = glyph("Back", "m15 5-7 7 7 7", width = 2.4f, mirror = true)
-    val Forward = glyph("Forward", "m9 5 7 7-7 7", width = 2.4f, mirror = true)
-    val Plus = glyph("Plus", "M12 5v14M5 12h14", width = 2.4f)
-    val Close = glyph("Close", "m6 6 12 12M18 6 6 18", width = 2.4f)
-    val Refresh = glyph("Refresh", "M20 12a8 8 0 1 1-2.5-5.8M20 3.5v4h-4")
-    val Link = glyph("Link", "M10 14a4 4 0 0 0 5.7 0l3.6-3.6a4 4 0 0 0-5.7-5.7L12.5 5.8M14 10a4 4 0 0 0-5.7 0l-3.6 3.6a4 4 0 0 0 5.7 5.7l1.1-1.1")
-    val Download = glyph("Download", "M12 4v11M7.5 11 12 15.5 16.5 11M5 20h14")
-    val Folder = glyph("Folder", "M3.5 8A2.5 2.5 0 0 1 6 5.5h3.1l2.4 2.5H18a2.5 2.5 0 0 1 2.5 2.5V16.5A2.5 2.5 0 0 1 18 19H6a2.5 2.5 0 0 1-2.5-2.5z")
-    val Phone = glyph("Phone", "M8.5 3h7A2.5 2.5 0 0 1 18 5.5v13a2.5 2.5 0 0 1-2.5 2.5h-7A2.5 2.5 0 0 1 6 18.5v-13A2.5 2.5 0 0 1 8.5 3zM11 17.5h2")
-    val History = glyph("History", "M12 7.5V12l3 2M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4")
-
-    /** Drawings on the Sigil page. */
-    val Faders = glyph(
-        "Faders", "M14 4v30M14 52v28M41 4v12M41 34v46M68 4v40M68 62v18M95 4v18M95 40v40" + dot(14f, 43f, 8.5f) + dot(41f, 25f, 8.5f) + dot(68f, 53f, 8.5f) + dot(95f, 31f, 8.5f),
-        width = 2.5f, w = 108f, h = 84f,
-    )
-    val Wave = glyph(
-        "Wave", "M2 20v8M11 14v20M20 7v34M29 16v16M38 21v6M47 12v24M56 3v42M65 10v28M74 18v12M83 8v32M92 2v44M101 13v22M110 20v8M119 11v26M128 17v14M136 22v4",
-        width = 3.5f, w = 138f, h = 48f,
-    )
+    val Home = glyph("Home", "M4 10.5 12 4l8 6.5V20h-5.5v-5.5h-5V20H4z")
+    val Search = glyph("Search", "M4.5 11a6.5 6.5 0 1 0 13 0a6.5 6.5 0 1 0 -13 0zM16 16l4.5 4.5")
+    val Library = glyph("Library", "M5 4v16M9.5 4v16M14 4.5l5.5 15")
+    val Play = glyph("Play", solid = "M7.5 5v14l11-7z")
+    val Pause = glyph("Pause", bold = "M8 5.5v13M16 5.5v13", width = 3.5f)
+    val Previous = glyph("Previous", solid = "M18.5 6v12l-9-6z", bold = "M6 6v12", width = 2.5f)
+    val Next = glyph("Next", solid = "M5.5 6v12l9-6z", bold = "M18 6v12", width = 2.5f)
+    val Shuffle = glyph("Shuffle", "M3 7h4l9 10h5M3 17h4l2.5-2.8M13.5 9.8 16 7h5M18.5 4.5 21 7l-2.5 2.5M18.5 14.5 21 17l-2.5 2.5")
+    val Repeat = glyph("Repeat", "M4 11V9a2.5 2.5 0 0 1 2.5-2.5H20M17 3.5l3 3-3 3M20 13v2a2.5 2.5 0 0 1-2.5 2.5H4M7 20.5l-3-3 3-3")
+    val RepeatOne = glyph("RepeatOne", "M4 11V9a2.5 2.5 0 0 1 2.5-2.5H20M17 3.5l3 3-3 3M20 13v2a2.5 2.5 0 0 1-2.5 2.5H4M7 20.5l-3-3 3-3M12 10v4.5")
+    val Heart = glyph("Heart", "M12 20S4 15 4 9.3A4.3 4.3 0 0 1 12 7a4.3 4.3 0 0 1 8 2.3C20 15 12 20 12 20z")
+    val HeartOn = glyph("HeartOn", solid = "M12 20S4 15 4 9.3A4.3 4.3 0 0 1 12 7a4.3 4.3 0 0 1 8 2.3C20 15 12 20 12 20z")
+    val More = glyph("More", bold = "M5.5 12h0.01M12 12h0.01M18.5 12h0.01", width = 3f)
+    val Lyrics = glyph("Lyrics", "M4 6h16M4 11h11M4 16h14M4 21h7", mirror = true)
+    val Queue = glyph("Queue", "M9 6h11M9 12h11M9 18h11M4.5 6h0.01M4.5 12h0.01M4.5 18h0.01", mirror = true)
+    val Audio = glyph("Audio", "M6 4v5M6 13v7M12 4v9M12 17v3M18 4v2M18 10v10M4 11a2 2 0 1 0 4 0a2 2 0 1 0 -4 0zM10 15a2 2 0 1 0 4 0a2 2 0 1 0 -4 0zM16 8a2 2 0 1 0 4 0a2 2 0 1 0 -4 0z")
+    val FullScreen = glyph("FullScreen", "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5")
+    val Down = glyph("Down", "m6 9 6 6 6-6")
+    val Back = glyph("Back", "m14.5 5.5-6.5 6.5 6.5 6.5", mirror = true)
+    val Forward = glyph("Forward", "m9.5 5.5 6.5 6.5-6.5 6.5", mirror = true)
+    val Plus = glyph("Plus", "M12 5v14M5 12h14")
+    val Close = glyph("Close", "m6 6 12 12M18 6 6 18")
+    val Check = glyph("Check", "m5 12.5 4.5 4.5L19 7.5")
+    val Refresh = glyph("Refresh", "M20 12a8 8 0 1 1-2.5-5.8M20 3.5V8h-4.5")
+    val Link = glyph("Link", "M10 14a4 4 0 0 0 5.7 0l3.1-3.1a4 4 0 0 0-5.7-5.7L12 6.3M14 10a4 4 0 0 0-5.7 0l-3.1 3.1a4 4 0 0 0 5.7 5.7l1.1-1.1")
+    val Download = glyph("Download", "M12 4v11M7.5 11l4.5 4.5 4.5-4.5M5 20h14")
+    val Downloaded = glyph("Downloaded", "m6 9 4 4 8-8M5 20h14")
+    val Folder = glyph("Folder", "M3.5 6.5h6l2 2.5h9v10h-17z")
+    val Phone = glyph("Phone", "M9 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-6a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM11 18h2")
+    val History = glyph("History", "M4 12a8 8 0 1 0 2.5-5.8L4 8.5M4 4v4.5h4.5M12 8v4.5l3 2")
+    val AddToQueue = glyph("AddToQueue", "M4 6h16M4 11h16M4 16h9M17 14v6M14 17h6", mirror = true)
+    val AddToList = glyph("AddToList", "M4 6h12M4 11h12M4 16h7M17.5 13.5v7M14 17h7", mirror = true)
+    val PlayNext = glyph("PlayNext", "M4 6h9M4 11h9M4 16h16M4 21h16M17 3.5 21 7l-4 3.5z", mirror = true)
+    val Edit = glyph("Edit", "M4 20h4L19 9l-4-4L4 16z")
+    val Trash = glyph("Trash", "M5 7h14M10 4h4M7 7l1 13h8l1-13")
+    val Undo = glyph("Undo", "M8 5 4 9l4 4M4 9h10a5.5 5.5 0 0 1 0 11H9", mirror = true)
+    val Image = glyph("Image", "M6 5h12a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2zM4 16l5-5 4 4 2.5-2.5L20 17M15.5 9h0.01")
+    val Wave = glyph("Wave", "M4 10v4M8 7v10M12 4v16M16 8v8M20 10.5v3")
+    val Palette = glyph("Palette", "M3.5 12a8.5 8.5 0 1 0 17 0a8.5 8.5 0 1 0 -17 0z", solid = "M12 3.5a8.5 8.5 0 0 1 0 17z")
+    val Globe = glyph("Globe", "M4 6h9M8.5 4v2M11 6c-1 4-3.5 7-7 8.5M6 9c1 2.5 3 4.5 6 5.5M12 20l4-10 4 10M13.5 17h5")
+    val Cloud = glyph("Cloud", "M7 18.5a4 4 0 0 1-0.5-8 5.5 5.5 0 0 1 10.5-1.3 4.7 4.7 0 0 1 0 9.3z")
 }
