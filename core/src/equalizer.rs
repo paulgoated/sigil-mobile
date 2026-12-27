@@ -98,14 +98,17 @@ impl Equalizer {
         // leveling: slow envelope follower with a limited gain range
         let attack = (-1.0 / (0.4 * self.sample_rate)).exp();
         let release = (-1.0 / (3.0 * self.sample_rate)).exp();
-        if let Ok(state) = <&mut [_; 2]>::try_from(&mut self.state[..]) {
+        // Without bands there is too little to do for this to be quicker.
+        if let (Ok(state), true) = (<&mut [_; 2]>::try_from(&mut self.state[..]), enabled) {
             // Almost all music. Both sides at once, which processors can do in one step.
-            let bands = &self.bands[..if enabled { self.active } else { 0 }];
+            let bands = &self.bands[..self.active];
             let mut z = [[[0.0; 2]; 2]; 10];
             for (z, (i, _)) in z.iter_mut().zip(bands) {
                 *z = [[state[0][*i][0], state[1][*i][0]], [state[0][*i][1], state[1][*i][1]]];
             }
-            let preamp = if enabled { self.preamp } else { 1.0 };
+            let preamp = self.preamp;
+            // Kept out of memory until the end.
+            let (mut envelope, mut gain) = (self.envelope, self.level_gain);
             for frame in samples.chunks_exact_mut(2) {
                 let mut x = [f64::from(frame[0]) / 32768.0 * preamp, f64::from(frame[1]) / 32768.0 * preamp];
                 for (z, (_, c)) in z.iter_mut().zip(bands) {
@@ -115,15 +118,16 @@ impl Equalizer {
                     x = y;
                 }
                 if normalize {
-                    x = [x[0] * self.level_gain, x[1] * self.level_gain];
+                    x = [x[0] * gain, x[1] * gain];
                 }
                 let x = x.map(soft_clip);
                 frame[0] = to_sample(x[0]);
                 frame[1] = to_sample(x[1]);
                 if normalize {
-                    level(&mut self.envelope, &mut self.level_gain, x[0].abs().max(x[1].abs()), attack, release);
+                    level(&mut envelope, &mut gain, x[0].abs().max(x[1].abs()), attack, release);
                 }
             }
+            (self.envelope, self.level_gain) = (envelope, gain);
             for (z, (i, _)) in z.iter().zip(bands) {
                 for side in 0..2 {
                     state[side][*i] = [z[0][side], z[1][side]];
