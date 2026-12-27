@@ -1,30 +1,26 @@
 package io.github.rafaelvons.riff.ui
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -43,18 +39,25 @@ fun SearchScreen(player: PlayerConnection) {
     val search = rememberSaveable(saver = SearchState.saver) { Ui.search }
     val isLink = Ui.looksLikePlaylistLink(search.query)
 
-    fun doSearch() {
-        if (search.query.isBlank()) return
-        focus.clearFocus()
-        if (isLink) Ui.importPlaylist(search.query.trim()) else search.run()
-    }
+    fun doSearch() { focus.clearFocus(); Ui.find() }
 
     Announce(search.error)
-    Page {
-        item { PageHeader("Search") }
-        item { SearchField(search.query, isLink, onChange = { search.query = it }, onSearch = ::doSearch) }
+    val glass = LocalLook.current.glass
+    Page("Search") {
+        // On glass the field is in the dock, close to the thumb.
+        if (!glass) item {
+            val look = LocalLook.current
+            val shape = buttonShape()
+            Row(
+                Modifier.padding(start = PageSide, end = PageSide, top = 6.dp, bottom = 12.dp).fillMaxWidth().height(52.dp).background(look.card, shape).border(1.dp, look.line, shape).padding(start = 16.dp, end = 4.dp),
+                Arrangement.spacedBy(13.dp), Alignment.CenterVertically,
+            ) {
+                Icon(if (isLink) Glyphs.Link else Glyphs.Search, null, Modifier.size(20.dp), tint = look.fog)
+                SearchField(Modifier.fillMaxSize(), look.bone)
+            }
+        }
         item {
-            PillSwitch(Source.searchable, app.settings.searchSource, { it.label }, Modifier.padding(horizontal = PageSide)) { source ->
+            PillSwitch(Source.searchable, app.settings.searchSource, { it.label }, Modifier.padding(horizontal = CardSide).fillMaxWidth()) { source ->
                 app.settings.updateSearchSource(source)
                 if (search.query.isNotBlank() && !isLink) doSearch()
             }
@@ -68,7 +71,7 @@ fun SearchScreen(player: PlayerConnection) {
             results.isEmpty() -> if (!isLink) item {
                 Text(
                     "Find something to play on ${app.settings.searchSource.label}.\nPaste a YouTube, YT Music or SoundCloud playlist link to import it.",
-                    Modifier.fillMaxWidth().padding(horizontal = 40.dp, vertical = 64.dp), color = SigilColors.fog, fontSize = 15.sp, textAlign = TextAlign.Center,
+                    Modifier.fillMaxWidth().padding(horizontal = 40.dp, vertical = 64.dp), color = SigilColors.fog, fontSize = 15.sp, fontWeight = FontWeight.Normal, textAlign = TextAlign.Center,
                 )
             }
             else -> {
@@ -81,50 +84,23 @@ fun SearchScreen(player: PlayerConnection) {
     }
 }
 
+/** The song that was most likely meant. */
 @Composable
-private fun SearchField(query: String, isLink: Boolean, onChange: (String) -> Unit, onSearch: () -> Unit) = TextField(
-    value = query,
-    onValueChange = onChange,
-    modifier = Modifier.fillMaxWidth().padding(horizontal = PageSide, vertical = 12.dp),
-    placeholder = { Text("Songs, artists, or a playlist link", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-    leadingIcon = { Icon(if (isLink) Glyphs.Link else Glyphs.Search, null, Modifier.size(21.dp)) },
-    trailingIcon = { if (query.isNotEmpty()) RoundButton(Glyphs.Close, "Clear", size = 30.dp, iconSize = 15.dp) { onChange("") } },
-    singleLine = true,
-    shape = pill(),
-    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-    keyboardActions = KeyboardActions(onSearch = { onSearch() }),
-    colors = SigilColors.run {
-        TextFieldDefaults.colors(
-            focusedContainerColor = raise, unfocusedContainerColor = raise, cursorColor = LocalAccent.current,
-            focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
-            focusedTextColor = bone, unfocusedTextColor = bone, focusedPlaceholderColor = fog, unfocusedPlaceholderColor = fog,
-            focusedLeadingIconColor = bone, unfocusedLeadingIconColor = fog,
-        )
-    },
-)
-
-/** The song that was most likely meant, on its own cover. */
-@Composable
-private fun TopResult(track: Track, player: PlayerConnection, onPlay: () -> Unit) {
-    Box(
-        Modifier.padding(start = PageSide, end = PageSide, top = 16.dp, bottom = 8.dp).fillMaxWidth().clip(rounded(28.dp))
-            .clickable(onClickLabel = "Play", onClick = onPlay).heightIn(min = 226.dp),
-        Alignment.BottomStart,
-    ) {
-        BigCover(track.artwork, Modifier.matchParentSize())
-        Row(
-            Modifier.fillMaxWidth().veil(SigilColors.base, 56.dp).padding(start = 18.dp, end = 12.dp, top = 56.dp, bottom = 12.dp),
-            Arrangement.spacedBy(4.dp), Alignment.Bottom,
-        ) {
-            Column(Modifier.weight(1f).padding(bottom = 3.dp)) {
-                Title(track.title, 25, lines = 2)
-                Text(
-                    listOfNotNull(track.artist, track.duration?.let(::formatClock)).joinToString(" · "),
-                    color = SigilColors.bone.copy(alpha = 0.84f), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
+private fun TopResult(track: Track, player: PlayerConnection, onPlay: () -> Unit) = Card(
+    Modifier.padding(start = CardSide, end = CardSide, top = 14.dp, bottom = 8.dp).fillMaxWidth(), onClick = onPlay,
+) {
+    Row(Modifier.padding(12.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+        Artwork(track.artwork, size = 104.dp, radius = 12.dp)
+        Column(Modifier.weight(1f)) {
+            Title(track.title, 21, lines = 2)
+            Text(
+                listOfNotNull(track.artist, track.duration?.let(::formatClock)).joinToString(" · "), Modifier.padding(top = 1.dp),
+                color = SigilColors.fog, fontSize = 15.sp, fontWeight = FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                Pill("Play", icon = Glyphs.Play, main = true, onClick = onPlay)
+                TrackMenu(track, player)
             }
-            TrackMenu(track, player, size = 44.dp, color = SigilColors.bone.copy(alpha = 0.16f))
-            Pill("Play", icon = Glyphs.Play, main = true, onClick = onPlay)
         }
     }
 }
@@ -132,14 +108,14 @@ private fun TopResult(track: Track, player: PlayerConnection, onPlay: () -> Unit
 /** What to do with a playlist link that was typed into the search field. */
 @Composable
 private fun ImportCard(link: String, onImport: () -> Unit) {
-    Card(Modifier.padding(start = PageSide, end = PageSide, top = 16.dp).fillMaxWidth()) {
+    Card(Modifier.padding(start = CardSide, end = CardSide, top = 14.dp).fillMaxWidth()) {
         Row(Modifier.padding(start = 18.dp, end = 12.dp, top = 14.dp, bottom = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Import this ${Ui.linkService(link)} playlist", color = SigilColors.bone, fontSize = 17.sp)
                 Text(
                     if (Importer.service(link) != null) "Sigil reads the song list and finds each song on YT Music."
                     else "Saves it to your Library so you can play it here.",
-                    color = SigilColors.fog, fontSize = 13.sp,
+                    color = SigilColors.fog, fontSize = 13.sp, fontWeight = FontWeight.Normal,
                 )
             }
             if (Ui.importing) CircularProgressIndicator(Modifier.padding(12.dp).size(20.dp), color = LocalAccent.current, strokeWidth = 2.dp)

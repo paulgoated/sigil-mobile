@@ -58,6 +58,7 @@ echo "Installed: $PKG"
 adb shell am start -W -n $PKG/$NS.MainActivity
 sleep 8; shot 1-home
 tap Sigil last; shot 2-sigil
+adb shell input swipe 500 1500 500 500 300; sleep 1 # it is below the version notes
 tap "All settings"; shot 2-settings
 for _ in 1 2 3 4 5; do adb shell input swipe 500 1800 500 400 200; done
 sleep 2; shot 3-about
@@ -69,6 +70,8 @@ adb shell am start -W -n $PKG/$NS.MainActivity; sleep 5
 tap Library; tap "On this phone"
 tap "Tone 1"; sleep 2; shot 5-list
 adb shell input swipe 500 1500 500 1100 300; sleep 2; shot 6-list-scrolled
+# That folded the bar, and a tap on what is left of it opens it again.
+tap Library last
 tap Home; tap Library; shot 7-list-again
 tap "Tone 1" last; shot 8-playing
 tap Queue; shot 9-queue
