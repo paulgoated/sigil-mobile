@@ -65,6 +65,7 @@ object Glyphs {
     val Image = glyph("Image", "M6 5h12a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2zM4 16l5-5 4 4 2.5-2.5L20 17M15.5 9h0.01")
     val Wave = glyph("Wave", "M4 10v4M8 7v10M12 4v16M16 8v8M20 10.5v3")
     val Palette = glyph("Palette", "M3.5 12a8.5 8.5 0 1 0 17 0a8.5 8.5 0 1 0 -17 0z", solid = "M12 3.5a8.5 8.5 0 0 1 0 17z")
+    val Moon = glyph("Moon", "M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z")
     val Globe = glyph("Globe", "M4 6h9M8.5 4v2M11 6c-1 4-3.5 7-7 8.5M6 9c1 2.5 3 4.5 6 5.5M12 20l4-10 4 10M13.5 17h5")
     val Cloud = glyph("Cloud", "M7 18.5a4 4 0 0 1-0.5-8 5.5 5.5 0 0 1 10.5-1.3 4.7 4.7 0 0 1 0 9.3z")
 }

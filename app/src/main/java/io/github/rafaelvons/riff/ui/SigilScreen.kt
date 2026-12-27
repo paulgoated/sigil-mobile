@@ -42,7 +42,7 @@ import io.github.rafaelvons.riff.playback.PlayerConnection
 import java.util.Calendar
 import kotlinx.coroutines.flow.map
 
-private enum class SigilSheet { AUDIO, QUALITY }
+private enum class SigilSheet { AUDIO, QUALITY, SLEEP }
 
 /** The settings that are changed most, each on a card. The rest is behind "All settings". */
 @Composable
@@ -66,7 +66,8 @@ fun SigilScreen(player: PlayerConnection, openAppearance: () -> Unit, openSettin
                 Card(cards) {
                     Column {
                         LinkRow(Glyphs.Audio, "Equalizer", if (settings.eqEnabled) settings.eqPreset else "Off", Modifier.lineBelow(16.dp, 16.dp).then(inside)) { sheet = SigilSheet.AUDIO }
-                        LinkRow(Glyphs.Wave, "Audio quality", qualityLabel(settings.streamQuality), inside) { sheet = SigilSheet.QUALITY }
+                        LinkRow(Glyphs.Wave, "Audio quality", qualityLabel(settings.streamQuality), Modifier.lineBelow(16.dp, 16.dp).then(inside)) { sheet = SigilSheet.QUALITY }
+                        LinkRow(Glyphs.Moon, "Sleep timer", sleepSummary(), inside) { sheet = SigilSheet.SLEEP }
                     }
                 }
                 Card(cards) {
@@ -88,6 +89,7 @@ fun SigilScreen(player: PlayerConnection, openAppearance: () -> Unit, openSettin
                 QualityChoice()
             }
         }
+        SigilSheet.SLEEP -> Sheet({ sheet = null }) { SleepSheet() }
         null -> {}
     }
 }

@@ -405,15 +405,25 @@ private fun TitleRow(track: Track, format: String?, modifier: Modifier = Modifie
     }
 }
 
-/** Playlists and downloads. Has a ring around it while the song downloads. */
+/** Playlists, downloads and the sleep timer. Has a ring around it while the song downloads. */
 @Composable
 private fun MoreButton(track: Track, color: Color = SigilColors.button) {
     val p = downloadProgress(track)
     var menu by remember { mutableStateOf(false) }
+    var sleep by rememberSaveable { mutableStateOf(false) }
     Box(contentAlignment = Alignment.Center) {
         RoundButton(Glyphs.More, if (p != null) "More, downloading" else "More", color = color) { menu = true }
         if (p != null) CircularProgressIndicator(progress = { p }, modifier = Modifier.size(44.dp), color = SigilColors.bone, strokeWidth = 2.dp, trackColor = Color.Transparent)
-        if (menu) Menu(listOfNotNull(Item("Add to playlist", Glyphs.AddToList) { Ui.addToPlaylist = track }, downloadItem(track)), track) { menu = false }
+        if (menu) {
+            val timer = sleepSummary()
+            Menu(
+                listOfNotNull(
+                    Item("Add to playlist", Glyphs.AddToList) { Ui.addToPlaylist = track }, downloadItem(track),
+                    Item(if (timer == "Off") "Sleep timer" else "Sleep timer · $timer", Glyphs.Moon) { sleep = true },
+                ), track,
+            ) { menu = false }
+        }
+        if (sleep) Sheet({ sleep = false }) { SleepSheet() }
     }
 }
 

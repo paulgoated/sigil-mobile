@@ -37,6 +37,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /**
@@ -94,6 +95,8 @@ class PlaybackService : MediaSessionService() {
         )
         player.addListener(recovery)
         player.addListener(fader(player))
+        player.addListener(sleeper(player))
+        scope.launch { SleepTimer.plan.collectLatest { keepTo(it, player) } }
 
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java),
@@ -193,7 +196,7 @@ class PlaybackService : MediaSessionService() {
             val fresh = more.filter { it.key !in known }
             if (fresh.isEmpty()) return@launch
             player.addMediaItems(fresh.map { it.toMediaItem().buildUpon().setUri(uriFor(it)).build() })
-            if (player.playbackState == Player.STATE_ENDED) {
+            if (player.playbackState == Player.STATE_ENDED && player.playWhenReady) {
                 player.seekToNextMediaItem()
                 player.play()
             }
@@ -221,6 +224,7 @@ class PlaybackService : MediaSessionService() {
         fadeJob = scope.launch {
             while (isActive) {
                 val fade = app.settings.crossfade
+                val sleep = SleepTimer.volume()
                 var wait = 1000L
                 var volume = 1f
                 if (fade > 0) {
@@ -234,21 +238,44 @@ class PlaybackService : MediaSessionService() {
                     volume = v * v * (3 - 2 * v)
                     if (v < 1f || fadesOut && dur!! - pos < fade + 1.5f) wait = 80
                 }
+                if (sleep < 1f) wait = 80
+                volume *= sleep * sleep
                 if (kotlin.math.abs(player.volume - volume) > 0.005f) player.volume = volume
                 delay(wait)
             }
         }
     }
 
+    /** Stops the music when the sleep timer says so. It holds the phone awake while it plays, so this is on time. */
+    private suspend fun keepTo(plan: SleepTimer.Plan?, player: ExoPlayer) {
+        player.pauseAtEndOfMediaItems = plan == SleepTimer.SongEnd
+        fade(player) // a new time changes how loud it is
+        if (plan !is SleepTimer.At) return
+        while (plan.left > 0) delay(plan.left)
+        player.pause()
+        SleepTimer.cancel()
+    }
+
+    private fun sleeper(player: ExoPlayer) = object : Player.Listener {
+        override fun onPlayWhenReadyChanged(plays: Boolean, reason: Int) {
+            if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) SleepTimer.cancel()
+            // Time ran out while nothing played and the phone slept. Now it's awake, and this music is wanted.
+            else if (plays && (SleepTimer.plan.value as? SleepTimer.At)?.left == 0L) SleepTimer.cancel()
+        }
+    }
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
     override fun onTaskRemoved(rootIntent: Intent?) {
+        saving.launch { app.library.flush() }
         val player = session?.player
         if (player == null || !player.playWhenReady || player.mediaItemCount == 0) stopSelf()
     }
 
     override fun onDestroy() {
         scope.cancel()
+        SleepTimer.cancel() // there is nothing left to stop
+        saving.launch { app.library.flush() }
         session?.run {
             player.release()
             release()
