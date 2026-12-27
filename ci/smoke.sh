@@ -87,3 +87,17 @@ if grep -A25 "Process: $PKG," shots/logcat.txt; then echo "::error::The app cras
 if grep "Glass shader failed" shots/logcat.txt; then echo "::error::Android refused the glass shader."; exit 1; fi
 adb shell pidof $PKG > /dev/null || { echo "::error::The app is not running."; exit 1; }
 echo "The app is running."
+# How fast it is here, to compare one build with another. An emulator draws slower than a phone.
+adb shell am force-stop $PKG
+for _ in 1 2 3 4 5 6 7; do
+  sleep 2; adb shell am start -W -n $PKG/$NS.MainActivity | awk '/TotalTime/ {print $2}'; sleep 3; adb shell am force-stop $PKG
+done | sort -n | awk '{a[NR]=$1} END {print "SPEED cold start, ms: middle " a[int((NR+1)/2)] ", slowest " a[NR]}'
+adb shell am start -W -n $PKG/$NS.MainActivity > /dev/null; sleep 5
+tap Library; tap "On this phone"; tap "Tone 1"; sleep 2
+frames() { adb shell dumpsys gfxinfo $PKG | grep -E "Total frames|Janky frames:|50th percentile|95th percentile" | grep -v gpu | tr -s ' \r\n' ' ' | sed "s/^/SPEED $1: /"; echo; }
+adb shell dumpsys gfxinfo $PKG reset > /dev/null
+for _ in 1 2 3 4 5 6; do adb shell input swipe 500 1500 500 900 250; adb shell input swipe 500 900 500 1500 250; done
+frames "scrolling with glass"
+tap "Tone 1" last; adb shell dumpsys gfxinfo $PKG reset > /dev/null; sleep 10
+frames "10 s of the player"
+adb shell dumpsys meminfo $PKG | grep -E "TOTAL PSS" | tr -s ' ' | sed 's/^/SPEED memory, KB:/'
