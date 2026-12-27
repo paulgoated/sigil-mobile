@@ -4,7 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -20,10 +20,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -32,10 +32,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -54,6 +57,7 @@ import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -65,6 +69,7 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -80,6 +85,7 @@ import io.github.rafaelvons.riff.data.Track
 import io.github.rafaelvons.riff.data.formatClock
 import io.github.rafaelvons.riff.playback.PlayerConnection
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.map
 
 /**
  * The lyrics as a poster: the line that's being sung in big words, below the cover, on the cover's strongest color.
@@ -90,63 +96,89 @@ fun LyricsPoster(
     track: Track, player: PlayerConnection, lyrics: LyricsState, translation: List<String>?, tone: Color,
     onBack: () -> Unit, onFullscreen: () -> Unit, chips: @Composable () -> Unit,
 ) {
-    val look = LocalLook.current
-    val library = SigilApp.instance.library
-    val fav = isFavorite(track)
-    val paper = remember(tone, look.dark) {
-        fun shade(dark: Float, light: Float) = tone.at(if (look.dark) dark else light)
+    val app = LocalLook.current
+    // Words and bars take the cover's own light, on its own dark (the other way round in light looks).
+    val ink = remember(tone, app.dark) { tone.at(if (app.dark) 0.8f else 0.02f) }
+    val sheet = remember(tone, app.dark) { tone.at(if (app.dark) 0.022f else 0.7f) }
+    val look = remember(app, ink) { app.copy(base = sheet, bone = ink, fog = ink.copy(alpha = 0.8f), card = ink.copy(alpha = 0.12f), raise = ink.copy(alpha = 0.14f), tray = ink.copy(alpha = 0.14f), line = ink.copy(alpha = 0.2f), accent = ink, onAccent = sheet) }
+    val paper = remember(tone, app.dark) {
+        fun shade(dark: Float, light: Float) = tone.at(if (app.dark) dark else light)
         Brush.verticalGradient(0.3f to shade(0.045f, 0.62f), 0.65f to shade(0.022f, 0.7f), 1f to shade(0.008f, 0.8f))
     }
-    val overCover = look.base.copy(alpha = 0.6f)
-    val soft = look.bone.copy(alpha = 0.15f)
+    val glass = rememberGlassBackdrop(look.glass)
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(paper)) {
-        val picture = (maxHeight - 400.dp).coerceIn(maxHeight * 0.34f, maxHeight * 0.53f)
-        BigCover(track.artwork, Modifier.fillMaxWidth().height(picture).clip(posterEdge))
-        CurvedScrubber(player, Modifier.fillMaxWidth().height(picture))
-        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 14.dp), Arrangement.SpaceBetween) {
-            RoundButton(Glyphs.Down, "Back to the cover", iconSize = 23.dp, color = overCover, onClick = onBack)
-            RoundButton(Glyphs.FullScreen, "Full screen", iconSize = 20.dp, color = overCover, onClick = onFullscreen)
-        }
-        Row(Modifier.fillMaxSize().padding(top = picture).navigationBarsPadding().padding(start = 24.dp, end = 18.dp, bottom = 20.dp), Arrangement.spacedBy(10.dp)) {
-            Column(Modifier.weight(1f).fillMaxHeight()) {
-                Box(Modifier.weight(1f).fillMaxWidth().testTag("lyrics")) {
-                    val lines = lyrics.lines
-                    when {
-                        lines != null -> CurrentLine(lines, player, translation, onFullscreen)
-                        lyrics.missing -> Column(Modifier.padding(top = 8.dp)) {
-                            Title("No lyrics found", 34)
-                            Text("LRCLIB doesn't have this song. Tap Edit to add your own.", Modifier.padding(top = 6.dp), color = look.fog, fontSize = 15.sp)
+    SigilTheme(look, MaterialTheme.colorScheme) {
+        CompositionLocalProvider(LocalGlass provides glass) {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val picture = (maxHeight * 0.38f).coerceIn(maxHeight * 0.3f, maxOf(maxHeight * 0.3f, maxHeight - 380.dp)) // the words need the rest
+                Box(Modifier.fillMaxSize().behindGlass(glass).background(paper)) {
+                    BigCover(track.artwork, Modifier.fillMaxWidth().height(picture).clip(posterEdge))
+                }
+                CurvedScrubber(player, Modifier.fillMaxWidth().height(picture))
+                Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 14.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                    PosterButton(Glyphs.Down, "Back to the cover", onBack)
+                    Box(Modifier.weight(1f), Alignment.Center) {
+                        Column(
+                            Modifier.then(if (look.glass) Modifier.glass(pill()) else Modifier.background(sheet.copy(alpha = 0.9f), rounded(10.dp))).heightIn(min = 44.dp).padding(horizontal = 18.dp, vertical = 3.dp),
+                            Arrangement.Center, Alignment.CenterHorizontally,
+                        ) {
+                            Text(track.title, color = look.bone, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(track.artist, color = look.bone, fontSize = 12.sp, fontWeight = FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        else -> CircularProgressIndicator(Modifier.align(Alignment.Center), color = look.bone)
+                    }
+                    PosterButton(Glyphs.FullScreen, "Full screen", onFullscreen)
+                }
+                Column(Modifier.fillMaxSize().padding(top = picture).navigationBarsPadding().padding(start = PageSide, end = PageSide, bottom = 12.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), Arrangement.SpaceBetween) {
+                        val times = LocalTextStyle.current.copy(fontSize = 13.sp, fontFeatureSettings = "tnum")
+                        Text(formatClock(player.position), color = look.bone, style = times)
+                        Text(if (player.duration > 0) "-" + formatClock((player.duration - player.position).coerceAtLeast(0.0)) else "--:--", color = look.bone, style = times)
+                    }
+                    Box(Modifier.weight(1f).fillMaxWidth().testTag("lyrics")) {
+                        val lines = lyrics.lines
+                        when {
+                            lines != null -> CurrentLine(lines, player, translation, onFullscreen)
+                            lyrics.missing -> Column(Modifier.padding(top = 8.dp)) {
+                                Title("No lyrics found", 34)
+                                Text("LRCLIB doesn't have this song. Tap Edit to add your own.", Modifier.padding(top = 6.dp), color = look.fog, fontSize = 15.sp, fontWeight = FontWeight.Normal)
+                            }
+                            else -> CircularProgressIndicator(Modifier.align(Alignment.Center), color = look.bone)
+                        }
+                    }
+                    Row(Modifier.padding(vertical = 4.dp).horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+                        chips()
+                        LyricChip("All lines", null, onClick = onFullscreen)
+                    }
+                    Row(Modifier.fillMaxWidth().glass(if (look.glass) pill() else rounded(14.dp)).padding(horizontal = 6.dp, vertical = 5.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                        HeartButton(track, color = Color.Transparent, size = 48.dp, tint = look.bone)
+                        SkipButton(Glyphs.Previous, "Previous", -1, 48.dp, 26.dp) { player.previous() }
+                        val loading = player.isLoading && !player.isPlaying
+                        RoundButton(
+                            if (player.isPlaying) Glyphs.Pause else Glyphs.Play, if (loading) "Loading" else if (player.isPlaying) "Pause" else "Play",
+                            size = 56.dp, iconSize = 28.dp, color = look.bone, tint = sheet, busy = loading, swaps = true, shape = pill(),
+                        ) { player.toggle() }
+                        SkipButton(Glyphs.Next, "Next", 1, 48.dp, 26.dp) { player.next() }
+                        RoundButton(
+                            Glyphs.Shuffle, "Shuffle", Modifier.semantics { stateDescription = if (player.shuffle) "On" else "Off" },
+                            size = 48.dp, iconSize = 22.dp, color = if (player.shuffle) look.bone.copy(alpha = 0.22f) else Color.Transparent,
+                        ) { player.toggleShuffle() }
                     }
                 }
-                Row(Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) { chips() }
-                Text(track.artist, Modifier.padding(top = 10.dp), color = look.fog, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(track.title, color = look.bone, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Column(Modifier.align(Alignment.Bottom), Arrangement.spacedBy(10.dp)) {
-                RoundButton(if (fav) Glyphs.HeartOn else Glyphs.Heart, if (fav) "Remove from favorites" else "Add to favorites", size = 50.dp, iconSize = 22.dp, color = soft) {
-                    library.toggleFavorite(track)
-                }
-                RoundButton(Glyphs.Previous, "Previous", size = 50.dp, iconSize = 28.dp, color = soft) { player.previous() }
-                val loading = player.isLoading && !player.isPlaying
-                RoundButton(
-                    if (player.isPlaying) Glyphs.Pause else Glyphs.Play, if (loading) "Loading" else if (player.isPlaying) "Pause" else "Play",
-                    size = 50.dp, iconSize = 26.dp, color = soft, busy = loading,
-                ) { player.toggle() }
-                RoundButton(Glyphs.Next, "Next", size = 50.dp, iconSize = 28.dp, color = soft) { player.next() }
             }
         }
     }
 }
+
+@Composable
+private fun PosterButton(icon: ImageVector, label: String, onClick: () -> Unit) =
+    if (LocalLook.current.glass) BarButton(icon, label, onClick = onClick) else RoundButton(icon, label, color = SigilColors.base.copy(alpha = 0.9f), onClick = onClick)
 
 /** How far the song is, along the cover's lower edge. A press on the line or close to it, and a finger that follows it, moves the song. */
 @Composable
 private fun CurvedScrubber(player: PlayerConnection, modifier: Modifier) {
     val look = LocalLook.current
     var dragging by remember { mutableStateOf<Float?>(null) }
-    val thick by animateDpAsState(if (dragging != null) 7.dp else 4.dp, label = "line")
+    val thick = animateFloatAsState(if (dragging != null) 1f else 0f, springy(0.3f, 0.78f), label = "line")
     BoxWithConstraints(
         modifier
             .semantics {
@@ -178,12 +210,14 @@ private fun CurvedScrubber(player: PlayerConnection, modifier: Modifier) {
             .drawWithCache {
                 val edge = Path().apply { followEdge(size) }
                 val measure = PathMeasure().apply { setPath(edge, false) }
+                val played = Path()
                 onDrawBehind {
                     drawPath(edge, look.bone.copy(alpha = 0.28f), style = Stroke(3.dp.toPx()))
                     val end = measure.length * (dragging ?: player.progress)
-                    val played = Path().also { measure.getSegment(0f, end, it) }
-                    drawPath(played, look.bone, style = Stroke(thick.toPx(), cap = StrokeCap.Round))
-                    if (dragging != null) drawCircle(look.bone, 9.dp.toPx(), measure.getPosition(end))
+                    played.rewind()
+                    measure.getSegment(0f, end, played)
+                    drawPath(played, look.bone, style = Stroke(4.dp.toPx() + 3.dp.toPx() * thick.value, cap = StrokeCap.Round))
+                    drawCircle(look.bone, 7.dp.toPx() + 4.dp.toPx() * thick.value, measure.getPosition(end))
                 }
             },
     ) {
@@ -209,8 +243,9 @@ private fun edgeSpots(size: Size): List<Offset> {
 /** The curved lower edge of the cover, from left to right. */
 private fun Path.followEdge(size: Size) {
     val (w, h) = size
-    moveTo(0f, h * 0.947f)
-    cubicTo(w * 0.487f, h * 0.991f, w * 0.867f, h * 0.884f, w, h * 0.68f)
+    moveTo(0f, h * 0.8f)
+    cubicTo(w * 0.14f, h * 0.9f, w * 0.26f, h * 0.99f, w * 0.4f, h * 0.99f)
+    cubicTo(w * 0.62f, h * 0.99f, w * 0.74f, h * 0.76f, w, h * 0.77f)
 }
 
 private val posterEdge = GenericShape { size, _ ->
@@ -255,7 +290,7 @@ private fun CurrentLine(lines: List<LyricLine>, player: PlayerConnection, transl
             Column(Modifier.fillMaxSize()) {
                 Text(
                     remember(text, words, bone) { karaoke(text, 1f, bone, bone, words.sizes) },
-                    Modifier.sungWords({ layout }, measurer, bone, bone.copy(alpha = 0.5f), lift = fill, come = { come.value }) {
+                    Modifier.sungWords({ layout }, measurer, bone, bone.copy(alpha = 0.62f), lift = fill, come = { come.value }) {
                         if (fill && i >= 0) sung(lines, i, position.value) else 1f
                     },
                     color = bone, style = words.style, overflow = TextOverflow.Ellipsis, onTextLayout = { layout = it },
@@ -266,7 +301,7 @@ private fun CurrentLine(lines: List<LyricLine>, player: PlayerConnection, transl
                 )
                 val next = lines.getOrNull(i + 1)?.text
                 if (withNext && !next.isNullOrBlank()) Text(
-                    next, follows.padding(top = 8.dp), color = bone.copy(alpha = 0.7f), fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    next, follows.padding(top = 8.dp), color = bone.copy(alpha = 0.75f), fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
             }
         }
