@@ -26,7 +26,10 @@ import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
 import java.time.Duration
 
-/** The sleep timer, with the real service and player. The songs are a minute long. */
+/**
+ * The sleep timer, with the real service and player. The songs are a minute long. Here one is sometimes over in no
+ * time and sometimes really takes a minute, so nothing may wait for a whole song.
+ */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = SigilApp::class)
 class SleepTimerTest {
@@ -46,6 +49,7 @@ class SleepTimerTest {
         val controller = PlayerConnection::class.java.getDeclaredField("controller").apply { isAccessible = true }
         until("It doesn't connect") { controller.get(connection) != null }
         connection.play(List(6) { Track("content://songs/good$it", Source.LOCAL, "good$it", "Artist") })
+        player.repeatMode = Player.REPEAT_MODE_ALL // the music goes on for as long as a test takes
         until("It doesn't play") { player.isPlaying }
     }
 
@@ -62,9 +66,12 @@ class SleepTimerTest {
     }
 
     private fun until(what: String, done: () -> Boolean) {
-        val end = System.currentTimeMillis() + 30_000
+        val end = System.currentTimeMillis() + 60_000
         while (!done()) {
-            assertTrue(what, System.currentTimeMillis() < end)
+            assertTrue(
+                "$what; song ${player.currentMediaItemIndex} at ${player.currentPosition} ms, state ${player.playbackState}, plays ${player.playWhenReady}, ${SleepTimer.plan.value}",
+                System.currentTimeMillis() < end,
+            )
             pass(20)
         }
     }
@@ -114,23 +121,35 @@ class SleepTimerTest {
         assertEquals(1f, player.volume)
     }
 
-    @Test fun stopsWhenTheSongIsOver() {
-        val song = player.currentMediaItemIndex
+    /** Plays the last two seconds of a song, with the timer set to its end. */
+    private fun playTheEndOf(song: Int) {
+        player.pause()
+        player.seekTo(song, 58_000)
+        until("It isn't ready") { player.playbackState == Player.STATE_READY }
         SleepTimer.untilSongEnds()
+        pass(100)
+        assertEquals(SleepTimer.SongEnd, SleepTimer.plan.value)
+        player.play()
+    }
+
+    @Test fun stopsWhenTheSongIsOver() {
+        playTheEndOf(1)
         until("It doesn't stop") { !player.playWhenReady }
         assertNull(SleepTimer.plan.value)
         pass(2000)
         assertFalse(player.isPlaying)
-        assertTrue(player.currentMediaItemIndex - song <= 1)
+        assertEquals(1, player.currentMediaItemIndex)
+        assertTrue("Stopped at ${player.currentPosition}", player.currentPosition >= 59_900)
         // From then on songs follow each other again.
         connection.toggle()
-        val next = player.currentMediaItemIndex
-        until("The next song doesn't come") { player.currentMediaItemIndex >= next + 1 && player.isPlaying }
+        until("The next song doesn't come") { player.currentMediaItemIndex != 1 && player.isPlaying }
+        player.seekTo(3, 58_000)
+        until("The one after it doesn't come") { player.currentMediaItemIndex != 3 && player.isPlaying }
     }
 
     @Test fun theLastSongEndsItToo() {
-        player.seekTo(5, 0)
-        SleepTimer.untilSongEnds()
+        player.repeatMode = Player.REPEAT_MODE_OFF
+        playTheEndOf(5)
         until("It doesn't end") { player.playbackState == Player.STATE_ENDED }
         pass(200)
         assertNull(SleepTimer.plan.value)
