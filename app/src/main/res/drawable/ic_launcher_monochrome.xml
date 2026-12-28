@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- For icons in the colors of the wallpaper: only the shape counts. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="M47.4 30.5H108V75.4H47.4A22.45 22.45 0 0 1 47.4 30.5ZM33.3 43.3H38.6A2.65 2.7 0 0 1 33.3 43.3ZM62.1 43.3H67.4A2.65 2.7 0 0 1 62.1 43.3ZM37.1 57.3A13.3 12.1 0 1 1 63.7 57.3A13.3 12.1 0 1 1 37.1 57.3Z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M62.6 54.45C55 52.6 44.7 57.4 44.2 67.22A12.6 11.4 0 0 0 62.6 54.45Z" />
+</vector>
